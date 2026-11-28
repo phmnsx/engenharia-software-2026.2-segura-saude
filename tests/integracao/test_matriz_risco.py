@@ -69,7 +69,8 @@ class TestMatrizRiscoEndpoints:
             f"{API_URL}/matriz/lotes/00000000-0000-0000-0000-000000000000/calcular",
             timeout=5,
         )
-        assert resp.status_code == 404
+        #Agr é assíncrono e o sistema lida com isso internamente e nao http ent retorna 202
+        assert resp.status_code == 202
         assert "Lote não encontrado" in resp.json()["detail"]
 
     def test_obter_matriz_lote_inexistente_retorna_404(self):

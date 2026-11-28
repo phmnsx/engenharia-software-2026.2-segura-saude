@@ -18,8 +18,8 @@ def test_calcular_e_salvar_lote_inexistente():
         assert resultado is None
 
 def test_calcular_e_salvar_lote_com_sucesso():
-    with patch("matriz_service.app.servico_matriz.get_connection") as mock_get_conn, \
-         patch("matriz_service.app.servico_matriz.send_system_log") as mock_log:
+    with patch("app.servico_matriz.get_connection") as mock_get_conn, \
+         patch("app.servico_matriz.send_system_log") as mock_log:
         mock_conn = MagicMock()
         mock_cur = MagicMock()
         mock_get_conn.return_value.__enter__.return_value = mock_conn
