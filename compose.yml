@@ -36,6 +36,8 @@ x-gateway: &gateway
   expose:
     - "8082"
   depends_on:
+    api-outbox-db:
+      condition: service_healthy
     log-service:
       condition: service_healthy
     matriz-service:
@@ -120,24 +122,20 @@ services:
   api-outbox-db:
     <<: *db-outbox
     container_name: api-outbox
-    environment:
-      DB_URL: postgresql+psycopg://outbox_admin:outbox_pass@api-outbox-db:5432/segurasaude_outbox
     volumes:
       - api_outbox_db_data:/var/lib/postgresql/data
       - ./infra/outbox_db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
-    networks: 
-    - apiOutboxServer
+    networks:
+      - apiOutboxServer
 
   matriz-outbox-db:
     <<: *db-outbox
     container_name: matriz-outbox
-    environment:
-      DB_URL: postgresql+psycopg://outbox_admin:outbox_pass@matriz-outbox-db:5432/segurasaude_outbox
     volumes:
       - matriz_outbox_db_data:/var/lib/postgresql/data
       - ./infra/outbox_db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
-    networks: 
-    - matrizOutboxServer
+    networks:
+      - matrizOutboxServer
 
   metadados-db:
     image: postgres:16-alpine
@@ -170,6 +168,8 @@ services:
       LOG_SERVICE_URL: http://log-service:8000
     depends_on:
       metadados-db:
+        condition: service_healthy
+      matriz-outbox-db:
         condition: service_healthy
       log-service:
         condition: service_healthy
