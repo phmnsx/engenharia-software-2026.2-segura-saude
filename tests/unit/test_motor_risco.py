@@ -7,8 +7,8 @@ E a geração das ações recomendadas correspondentes:
   - Criptografar, Remover acesso, Manter log de acesso.
 """
 
-from src.api.models import NivelRisco
-from src.api.motor_risco import (
+from app.models import NivelRisco
+from app.motor_risco import (
     classificar_sensibilidade,
     avaliar_exposicao_atores,
     calcular_risco_metadado,

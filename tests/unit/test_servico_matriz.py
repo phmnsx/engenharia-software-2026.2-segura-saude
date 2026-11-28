@@ -1,11 +1,11 @@
 from unittest.mock import MagicMock, patch
 import pytest
 
-from api.servico_matriz import calcular_e_salvar
+from app.servico_matriz import calcular_e_salvar
 
 
 def test_calcular_e_salvar_lote_inexistente():
-    with patch("api.servico_matriz.get_connection") as mock_get_conn:
+    with patch("app.servico_matriz.get_connection") as mock_get_conn:
         mock_conn = MagicMock()
         mock_cur = MagicMock()
         mock_get_conn.return_value.__enter__.return_value = mock_conn
@@ -17,10 +17,9 @@ def test_calcular_e_salvar_lote_inexistente():
         resultado = calcular_e_salvar("lote-inexistente")
         assert resultado is None
 
-
 def test_calcular_e_salvar_lote_com_sucesso():
-    with patch("api.servico_matriz.get_connection") as mock_get_conn, \
-         patch("api.servico_matriz.send_system_log") as mock_log:
+    with patch("app.servico_matriz.get_connection") as mock_get_conn, \
+         patch("app.servico_matriz.send_system_log") as mock_log:
         mock_conn = MagicMock()
         mock_cur = MagicMock()
         mock_get_conn.return_value.__enter__.return_value = mock_conn
