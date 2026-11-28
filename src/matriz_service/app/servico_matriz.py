@@ -7,9 +7,9 @@ import json
 from uuid import uuid4
 from typing import Optional
 
-from app.db import get_connection
+from matriz_service.app.db import get_connection
 from common.outbox.db import SessionLocal
-from app.motor_risco import calcular_matriz_lote
+from matriz_service.app.motor_risco import calcular_matriz_lote
 from common.outbox.log.logging import send_system_log
 
 
