@@ -3,24 +3,26 @@ ControladorLog – consulta de logs e registro manual de AuditLog (RF005).
 
 Expõe no gateway a leitura dos logs do sistema e dos audit logs e o
 registro de um AuditLog com motivo obrigatório. O gateway encaminha
-consultas GET via HTTP e registros POST via RabbitMQ ao Serviço de Log;
+consultas GET via HTTP e registros POST via Outbox/RabbitMQ ao Serviço de Log;
 não há rota de alteração nem de exclusão, porque os logs são append-only
 (RNF001, ASR01).
 """
 
 import json
+import logging
 import os
 import urllib.error
 import urllib.request
 from uuid import uuid4
 
-from fastapi import APIRouter, HTTPException, Query, Depends
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
-from common.outbox.db import get_db
 from api.schemas import AuditLogManualIn
+from common.outbox.db import get_db
 from common.rabbitmqconfig.publisher import RabbitMQPublisher
 
+logger = logging.getLogger(__name__)
 LOG_SERVICE_URL = os.getenv("LOG_SERVICE_URL", "http://log-service:8000")
 TIMEOUT_SEGUNDOS = 3.0
 
@@ -67,10 +69,10 @@ def listar_logs_sistema(limit: int = Query(50, ge=1, le=500)):
     return _chamar_servico_log("GET", f"/logs/system?limit={limit}")
 
 
-# ── POST /logs/audit (registro manual via RabbitMQ) ────────────────────
+# ── POST /logs/audit (registro manual via Outbox/RabbitMQ) ────────────
 @router.post("/audit", status_code=201)
 async def registrar_audit_log(payload: AuditLogManualIn, db: Session = Depends(get_db)):
-    """Registra um AuditLog manual publicando na fila do RabbitMQ (RF005)."""
+    """Registra um AuditLog manual gravando no Outbox para publicação na fila do RabbitMQ (RF005)."""
     corpo = {
         "event_id": str(uuid4()),
         "actor_id": payload.actor_id,
@@ -81,12 +83,20 @@ async def registrar_audit_log(payload: AuditLogManualIn, db: Session = Depends(g
         "details": {"motivo": payload.motivo, "origem": "registro_manual"},
     }
 
-    outbox_msg = await publisher.create_log_msg(
-        usuario=payload.actor_id,
-        acao=payload.action,
-        detalhes=corpo,
-    )
-    db.add(outbox_msg)
-    db.commit()
+    try:
+        outbox_msg = await publisher.create_log_msg(
+            usuario=payload.actor_id,
+            acao=payload.action,
+            detalhes=corpo,
+        )
+        db.add(outbox_msg)
+        db.commit()
+    except Exception as e:
+        db.rollback()
+        logger.error(f"Erro ao salvar AuditLog no Outbox: {e}")
+        raise HTTPException(
+            status_code=503,
+            detail="Mensageria indisponível. O registro não foi gravado; tente novamente.",
+        )
 
     return corpo

@@ -1,21 +1,25 @@
 """
 ControladorMatriz – Endpoints para cálculo e consulta da Matriz de Risco (RF001, DT03).
 
-O gateway encaminha solicitações de cálculo (POST) via RabbitMQ para o
+O gateway encaminha solicitações de cálculo (POST) via Outbox/RabbitMQ para o
 Serviço de Matriz e consultas (GET) via HTTP.
 """
 
 import json
+import logging
 import os
 import urllib.error
 import urllib.request
 from uuid import uuid4
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy.orm import Session
 
 from api.schemas import MatrizDeRiscoOut
+from common.outbox.db import get_db
 from common.rabbitmqconfig.publisher import RabbitMQPublisher
 
+logger = logging.getLogger(__name__)
 MATRIZ_SERVICE_URL = os.getenv("MATRIZ_SERVICE_URL", "http://matriz-service:8000")
 TIMEOUT_SEGUNDOS = 5.0
 
@@ -51,19 +55,24 @@ def _chamar_servico_matriz(metodo: str, caminho: str):
         )
 
 
-# ── POST /matriz/lotes/{lote_id}/calcular (assíncrono via RabbitMQ) ────
+# ── POST /matriz/lotes/{lote_id}/calcular (assíncrono via Outbox/RabbitMQ) ─
 @router.post("/lotes/{lote_id}/calcular", status_code=202)
-async def calcular_matriz_risco(lote_id: str):
+async def calcular_matriz_risco(lote_id: str, db: Session = Depends(get_db)):
     """
-    Solicita o cálculo assíncrono da Matriz de Risco publicando na fila do RabbitMQ (ASR06).
+    Solicita o cálculo assíncrono da Matriz de Risco gravando a tarefa no Outbox
+    para publicação na fila do RabbitMQ (ASR06).
     """
     id_matriz = str(uuid4())
     try:
-        await publisher.publicar_tarefa_matriz(
+        outbox_msg = await publisher.create_matriz_msg(
             id_lote=lote_id,
             id_matriz=id_matriz,
         )
-    except Exception:
+        db.add(outbox_msg)
+        db.commit()
+    except Exception as e:
+        db.rollback()
+        logger.error(f"Erro ao enfileirar cálculo da matriz para lote {lote_id}: {e}")
         raise HTTPException(
             status_code=503,
             detail="Mensageria indisponível. O cálculo não foi enfileirado; tente novamente.",
