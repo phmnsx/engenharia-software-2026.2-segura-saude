@@ -7,8 +7,8 @@ from uuid import uuid4
 from fastapi import FastAPI, HTTPException, Query
 from sqlalchemy import text
 from common.outbox.db import SessionLocal
-from matriz_service.app.db import get_connection
-from matriz_service.app.servico_matriz import calcular_e_salvar
+from app.db import get_connection
+from app.servico_matriz import calcular_e_salvar
 from common.outbox.log.logging import send_system_log
 from common.rabbitmqconfig.consumer import RabbitMQConsumer
 from common.rabbitmqconfig.publisher import RabbitMQPublisher
@@ -98,7 +98,7 @@ async def _processar_ingestao_metadados(payload: dict):
     # 5. Fora da transação: dispara o cálculo da matriz (se aplicável)
     if len(metadados) > 0:
         try:
-            from matriz_service.app.servico_matriz import calcular_e_salvar
+            from app.servico_matriz import calcular_e_salvar
             calcular_e_salvar(lote_id)
         except Exception as exc:
             logger.error(f"Falha ao calcular matriz do lote {lote_id}: {exc}")

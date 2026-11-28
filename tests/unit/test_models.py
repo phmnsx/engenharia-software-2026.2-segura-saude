@@ -1,6 +1,6 @@
 import pytest
 from pydantic import ValidationError
-from matriz_service.app.models import Metadados, LoteMetadados, MatrizDeRisco, NivelRisco
+from app.models import Metadados, LoteMetadados, MatrizDeRisco, NivelRisco
 
 
 def test_metadados_criacao_basica():

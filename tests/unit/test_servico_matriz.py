@@ -1,7 +1,7 @@
 from unittest.mock import MagicMock, patch
 import pytest
 
-from matriz_service.app.servico_matriz import calcular_e_salvar
+from app.servico_matriz import calcular_e_salvar
 
 
 def test_calcular_e_salvar_lote_inexistente():
