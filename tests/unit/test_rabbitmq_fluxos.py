@@ -20,9 +20,11 @@ async def test_consumer_envia_json_invalido_para_dlq():
     message.process.return_value = cm
 
     callback = AsyncMock()
-    await consumer._processar_mensagem(message, callback)
+    with patch.object(consumer, "_enviar_para_dlq", new_callable=AsyncMock) as mock_dlq:
+        await consumer._processar_mensagem(message, callback, fila="fila_teste")
 
     callback.assert_not_called()
+    mock_dlq.assert_awaited_once_with(message, "fila_teste")
     message.nack.assert_awaited_once_with(requeue=False)
 
 
@@ -41,7 +43,12 @@ async def test_consumer_erro_transitorio_reenfileira_apenas_uma_vez():
         cm.__aexit__ = AsyncMock(return_value=None)
         message.process.return_value = cm
 
-        await consumer._processar_mensagem(message, callback)
+        with patch.object(consumer, "_enviar_para_dlq", new_callable=AsyncMock) as mock_dlq:
+            await consumer._processar_mensagem(message, callback, fila="fila_teste")
+            if expected_requeue:
+                mock_dlq.assert_not_called()
+            else:
+                mock_dlq.assert_awaited_once_with(message, "fila_teste")
         message.nack.assert_awaited_once_with(requeue=expected_requeue)
 
 

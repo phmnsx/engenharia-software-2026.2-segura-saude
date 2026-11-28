@@ -9,6 +9,23 @@ import uuid
 LOG_API_URL = os.getenv("LOG_API_URL", "http://localhost:8005")
 
 
+@pytest.fixture(scope="module", autouse=True)
+def ensure_services_running():
+    subprocess.run(
+        ["docker", "compose", "down", "-v", "--remove-orphans"],
+        check=False,
+    )
+    subprocess.run(
+        ["docker", "compose", "up", "-d", "--wait", "log-db", "rabbitmq", "log-service"],
+        check=True,
+    )
+    yield
+    subprocess.run(
+        ["docker", "compose", "down", "-v", "--remove-orphans"],
+        check=False,
+    )
+
+
 # Função auxiliar para inserir o log direto no banco, simulando o worker
 def _inserir_log_direto_no_banco(payload: dict):
     event_id = payload.get("event_id") or str(uuid.uuid4())

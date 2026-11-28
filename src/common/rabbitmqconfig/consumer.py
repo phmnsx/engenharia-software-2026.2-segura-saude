@@ -15,7 +15,28 @@ class RabbitMQConsumer:
     def __init__(self):
         self.conn_manager = RabbitMQConnection()
 
-    async def _processar_mensagem(self, message: aio_pika.IncomingMessage, callback):
+    async def _enviar_para_dlq(self, message: aio_pika.IncomingMessage, fila: str):
+        """Encaminha mensagens descartadas para a fila <fila>.dlq."""
+        try:
+            channel = await self.conn_manager.get_channel()
+            dlq_name = f"{fila}.dlq"
+            await channel.declare_queue(dlq_name, durable=True)
+            await channel.default_exchange.publish(
+                aio_pika.Message(
+                    body=message.body,
+                    delivery_mode=aio_pika.DeliveryMode.PERSISTENT,
+                ),
+                routing_key=dlq_name,
+            )
+        except Exception as dlq_err:
+            logger.error(f"[RabbitMQ] Falha ao enviar mensagem para DLQ '{fila}.dlq': {dlq_err}")
+
+    async def _processar_mensagem(
+        self,
+        message: aio_pika.IncomingMessage,
+        callback,
+        fila: str = "default",
+    ):
         """
         Gerencia o ciclo de vida da mensagem (ACK/NACK), enviando erros permanentes
         ou falhas recorrentes para a DLQ sem loop infinito.
@@ -31,8 +52,9 @@ class RabbitMQConsumer:
             except PERMANENT_ERRORS as e:
                 logger.error(
                     f"[RabbitMQ] Erro permanente de payload ({type(e).__name__}: {e}). "
-                    "Enviando para DLQ (NACK requeue=False)."
+                    f"Enviando para '{fila}.dlq' (NACK requeue=False)."
                 )
+                await self._enviar_para_dlq(message, fila)
                 await message.nack(requeue=False)
             except Exception as e:
                 should_requeue = not bool(getattr(message, "redelivered", False))
@@ -40,30 +62,23 @@ class RabbitMQConsumer:
                     f"[RabbitMQ] Erro ao processar a mensagem: {e}. "
                     f"NACK requeue={should_requeue}."
                 )
+                if not should_requeue:
+                    await self._enviar_para_dlq(message, fila)
                 await message.nack(requeue=should_requeue)
 
     async def _iniciar_consumo(self, callback, fila: str):
-        dlq_name = f"{fila}.dlq"
         while True:
             try:
                 logger.info(f"[RabbitMQ] Tentando conectar e ouvir a fila '{fila}'...")
                 channel = await self.conn_manager.get_channel()
 
-                # Declara DLQ e fila principal com dead-lettering
-                await channel.declare_queue(dlq_name, durable=True)
-                queue = await channel.declare_queue(
-                    fila,
-                    durable=True,
-                    arguments={
-                        "x-dead-letter-exchange": "",
-                        "x-dead-letter-routing-key": dlq_name,
-                    },
-                )
+                await channel.declare_queue(f"{fila}.dlq", durable=True)
+                queue = await channel.declare_queue(fila, durable=True)
 
                 logger.info(f"[RabbitMQ] Ouvindo a fila '{fila}'...")
 
                 await queue.consume(
-                    lambda message: self._processar_mensagem(message, callback),
+                    lambda message: self._processar_mensagem(message, callback, fila=fila),
                     no_ack=False,
                 )
                 await asyncio.Future()

@@ -22,16 +22,7 @@ class RabbitMQPublisher:
         """
         try:
             channel = await self.conn_manager.get_channel()
-            dlq_name = f"{fila}.dlq"
-            await channel.declare_queue(dlq_name, durable=True)
-            await channel.declare_queue(
-                fila,
-                durable=True,
-                arguments={
-                    "x-dead-letter-exchange": "",
-                    "x-dead-letter-routing-key": dlq_name,
-                },
-            )
+            await channel.declare_queue(fila, durable=True)
 
             msg_id = str(mensagem.get("event_id") or uuid.uuid4())
             payload = {
