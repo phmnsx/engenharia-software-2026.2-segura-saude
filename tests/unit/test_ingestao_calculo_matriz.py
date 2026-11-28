@@ -1,30 +1,81 @@
+from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
-from unittest.mock import MagicMock
+
+from api.auth_routes import LoginRequest, login
+from api.controlador_log import registrar_audit_log
+from api.controlador_matriz import calcular_matriz_risco
 from api.controlador_metadados import criar_lote_json
-from api.schemas import LoteMetadadosIn
+from api.schemas import AuditLogManualIn, LoteMetadadosIn
+
 
 def test_criar_lote_json_salva_no_outbox():
-    # Arrange
     payload = LoteMetadadosIn(
         nome_lote="Lote Teste",
         base_legal="Consentimento",
         analista_responsavel="teste",
-        metadados=[]
+        metadados=[],
     )
-    
-    # Simula a sessão do banco SQLAlchemy
     mock_db = MagicMock()
 
-    # Act
-    # Chama a rota do Gateway (que agora só salva no outbox)
     resultado = criar_lote_json(payload, db=mock_db)
 
-    # Assert
-    # Verifica se a API respondeu o status correto
     assert resultado["status"] == "PROCESSANDO"
-    
-    # Verifica se o db.add foi chamado (para salvar no Outbox)
+    assert resultado["id"]
+    assert resultado["total_metadados"] == 0
     assert mock_db.add.called
-    
-    # Verifica se o commit foi chamado
+    outbox_msg = mock_db.add.call_args[0][0]
+    assert outbox_msg.queue_name == "metadados_ingestao_queue"
+    assert outbox_msg.payload["id_lote"] == resultado["id"]
+    assert mock_db.commit.called
+
+
+@pytest.mark.asyncio
+async def test_calcular_matriz_risco_salva_no_outbox():
+    mock_db = MagicMock()
+
+    resultado = await calcular_matriz_risco("lote-abc-123", db=mock_db)
+
+    assert resultado["status"] == "PENDENTE"
+    assert resultado["id_lote"] == "lote-abc-123"
+    assert mock_db.add.called
+    outbox_msg = mock_db.add.call_args[0][0]
+    assert outbox_msg.queue_name == "matriz_calculo_queue"
+    assert outbox_msg.payload["id_lote"] == "lote-abc-123"
+    assert outbox_msg.payload["id_matriz"] == resultado["id_matriz"]
+    assert mock_db.commit.called
+
+
+@pytest.mark.asyncio
+async def test_registrar_audit_log_salva_no_outbox():
+    mock_db = MagicMock()
+    payload = AuditLogManualIn(
+        actor_id="dev_01",
+        actor_role="DESENVOLVEDOR",
+        action="REVISAO",
+        resource="lote_1",
+        motivo="Verificação LGPD",
+    )
+
+    resultado = await registrar_audit_log(payload, db=mock_db)
+
+    assert resultado["actor_id"] == "dev_01"
+    assert resultado["actor_role"] == "DESENVOLVEDOR"
+    assert mock_db.add.called
+    outbox_msg = mock_db.add.call_args[0][0]
+    assert outbox_msg.queue_name == "logs_auditoria_queue"
+    assert outbox_msg.payload["detalhes"]["event_id"] == resultado["event_id"]
+    assert mock_db.commit.called
+
+
+def test_login_registra_auditoria_no_outbox():
+    mock_db = MagicMock()
+    req = LoginRequest(email="analista@segurasaude.local", password="Analista@123")
+
+    resultado = login(req, db=mock_db)
+
+    assert resultado["role"] == "ANALISTA"
+    assert mock_db.add.called
+    outbox_msg = mock_db.add.call_args[0][0]
+    assert outbox_msg.queue_name == "logs_auditoria_queue"
+    assert outbox_msg.payload["detalhes"]["status"] == "SUCCESS"
     assert mock_db.commit.called

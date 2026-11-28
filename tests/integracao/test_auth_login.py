@@ -26,6 +26,13 @@ def ensure_gateway_running():
         check=True,
     )
 
+    yield
+
+    subprocess.run(
+        ["docker", "compose", "down", "-v", "--remove-orphans"],
+        check=False,
+    )
+
 
 @pytest.mark.parametrize(
     "email,password,expected_role",

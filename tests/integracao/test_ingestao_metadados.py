@@ -28,7 +28,8 @@ def ensure_services_running():
     subprocess.run(
         [
             "docker", "compose", "up", "-d", "--wait",
-            "metadados-db", "log-db", "log-service", "gateway-1",
+            "metadados-db", "log-db", "api-outbox-db", "matriz-outbox-db",
+            "rabbitmq", "log-service", "matriz-service", "gateway-1",
         ],
         check=True,
     )
@@ -126,11 +127,16 @@ class TestRF004IngestaoJSON:
         assert body["base_legal"] == "Consentimento"
         assert body["total_metadados"] == 2
 
-        # Verificar persistência consultando o lote
+        # Verificar persistência consultando o lote (aguardando processamento assíncrono)
         lote_id = body["id"]
-        get_resp = requests.get(f"{API_URL}/metadados/lotes/{lote_id}", timeout=5)
-        assert get_resp.status_code == 200
-        lote = get_resp.json()
+        lote = None
+        for _ in range(15):
+            get_resp = requests.get(f"{API_URL}/metadados/lotes/{lote_id}", timeout=5)
+            if get_resp.status_code == 200:
+                lote = get_resp.json()
+                break
+            time.sleep(1)
+        assert lote is not None
         assert len(lote["metadados"]) == 2
         assert lote["metadados"][0]["criptografado"] is True
 
@@ -211,12 +217,19 @@ class TestLogSistemaAutomatico:
         assert resp.status_code == 201
         lote_id = resp.json()["id"]
 
-        # Aguardar propagação do log
-        time.sleep(1)
+        # Aguardar propagação assíncrona do log
+        logs = []
+        for _ in range(15):
+            log_resp = requests.get(f"{LOG_API_URL}/logs/system?limit=20", timeout=5)
+            assert log_resp.status_code == 200
+            logs = log_resp.json()
+            if any(
+                lote_id in str(log.get("context", {})) or "Lote Para Log RF004" in log.get("message", "")
+                for log in logs
+            ):
+                break
+            time.sleep(1)
 
-        log_resp = requests.get(f"{LOG_API_URL}/logs/system?limit=20", timeout=5)
-        assert log_resp.status_code == 200
-        logs = log_resp.json()
         assert any(
             lote_id in str(log.get("context", {})) or "Lote Para Log RF004" in log.get("message", "")
             for log in logs

@@ -33,7 +33,8 @@ def ensure_services_running():
     subprocess.run(
         [
             "docker", "compose", "up", "-d", "--wait",
-            "metadados-db", "log-db", "log-service", "gateway-1",
+            "metadados-db", "log-db", "api-outbox-db", "matriz-outbox-db",
+            "rabbitmq", "log-service", "matriz-service", "gateway-1",
         ],
         check=True,
     )
@@ -100,8 +101,16 @@ class TestRegistroAuditLog:
         assert resp.status_code == 201
         criado = resp.json()
 
-        lista = requests.get(f"{API_URL}/logs/audit?limit=20", timeout=5).json()
-        registro = next(item for item in lista if item["event_id"] == criado["event_id"])
+        registro = None
+        for _ in range(15):
+            lista = requests.get(f"{API_URL}/logs/audit?limit=20", timeout=5).json()
+            registro = next((item for item in lista if item["event_id"] == criado["event_id"]), None)
+            if registro is not None:
+                break
+            time.sleep(1)
+
+        assert registro is not None
         assert registro["actor_id"] == "dev_feat6"
+        assert registro["actor_role"] == "DESENVOLVEDOR"
         assert registro["status"] == "SUCCESS"
         assert registro["details"]["motivo"] == AUDIT_VALIDO["motivo"]

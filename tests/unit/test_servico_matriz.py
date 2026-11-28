@@ -5,7 +5,7 @@ from app.servico_matriz import calcular_e_salvar
 
 
 def test_calcular_e_salvar_lote_inexistente():
-    with patch("matriz_service.app.servico_matriz.get_connection") as mock_get_conn:
+    with patch("app.servico_matriz.get_connection") as mock_get_conn:
         mock_conn = MagicMock()
         mock_cur = MagicMock()
         mock_get_conn.return_value.__enter__.return_value = mock_conn
