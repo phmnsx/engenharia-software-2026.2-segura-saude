@@ -8,8 +8,9 @@ from uuid import uuid4
 from typing import Optional
 
 from app.db import get_connection
+from common.outbox.db import SessionLocal
 from app.motor_risco import calcular_matriz_lote
-from common.log_client import send_system_log
+from common.outbox.log.logging import send_system_log
 
 
 def calcular_e_salvar(lote_id: str) -> Optional[dict]:
@@ -68,17 +69,19 @@ def calcular_e_salvar(lote_id: str) -> Optional[dict]:
         matriz_row["detalhes"] = json.loads(matriz_row["detalhes"])
 
     # 5. Registro automático de auditoria no Serviço de Log
-    send_system_log(
-        service_name="api-gateway",
-        level="INFO",
-        message=f"Matriz de risco calculada para o lote '{lote['nome_lote']}' (Nível: {nivel_risco}).",
-        context={
-            "lote_id": str(lote_id),
-            "matriz_id": str(matriz_id),
-            "nivel_risco": int(nivel_risco),
-            "recomendacao_acao": recomendacao,
-            "total_metadados": len(metadados_processados),
-        },
-    )
+    with SessionLocal() as db:
+        send_system_log(
+            db=db,
+            service_name="api-gateway",
+            level="INFO",
+            message=f"Matriz de risco calculada para o lote '{lote['nome_lote']}' (Nível: {nivel_risco}).",
+            context={
+                "lote_id": str(lote_id),
+                "matriz_id": str(matriz_id),
+                "nivel_risco": int(nivel_risco),
+                "recomendacao_acao": recomendacao,
+                "total_metadados": len(metadados_processados),
+            },
+        )
 
     return matriz_row

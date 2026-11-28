@@ -5,10 +5,11 @@ from contextlib import asynccontextmanager
 from uuid import uuid4
 
 from fastapi import FastAPI, HTTPException, Query
-
+from sqlalchemy import text
 from common.outbox.db import SessionLocal
 from app.db import get_connection
 from app.servico_matriz import calcular_e_salvar
+from common.outbox.log.logging import send_system_log
 from common.rabbitmqconfig.consumer import RabbitMQConsumer
 from common.rabbitmqconfig.publisher import RabbitMQPublisher
 
@@ -36,58 +37,72 @@ async def _processar_tarefa_matriz(payload: dict):
 
 
 async def _processar_ingestao_metadados(payload: dict):
-    id_msg = payload.get("id_msg")
-    dados = payload.get("data", {})
-    lote_id = dados.get("id")
-    metadados = dados.get("metadados", [])
+    nome_lote = payload.get("nome_lote")
+    base_legal = payload.get("base_legal")
+    analista = payload.get("analista_responsavel")
+    metadados = payload.get("metadados", [])
+    lote_id = str(uuid4())
 
-    if not id_msg:
-        logger.error("Mensagem sem id_msg recebida. Ignorando.")
-        return
-
-    with get_connection() as conn, conn.cursor() as cur:
-        cur.execute(
-            """
-            INSERT INTO lotes_metadados (id, event_id, nome_lote, base_legal, analista_responsavel)
-            VALUES (%s, %s, %s, %s, %s)
-            ON CONFLICT (event_id) DO NOTHING
-            RETURNING id;
-            """,
-            (lote_id, id_msg, dados["nome_lote"], dados["base_legal"], dados.get("analista_responsavel")),
-        )
-        
-        lote_inserido = cur.fetchone()
-        
-
-        if not lote_inserido:
-            logger.info(f"[Idempotência] Mensagem {id_msg} já processada. Ignorando metadados.")
-            return 
-
-        for m in metadados:
-            cur.execute(
-                """
-                INSERT INTO metadados
-                    (id, id_lote, origem, temporalidade, crm_responsavel,
-                     tipo_dado, categoria, base_legal, criptografado, atores_com_acesso)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb);
-                """,
-                (
-                    str(uuid4()), lote_id, m["origem"], m["temporalidade"], m.get("crm_responsavel"),
-                    m["tipo_dado"], m["categoria"], m["base_legal"], m["criptografado"],
-                    json.dumps(m.get("atores_com_acesso", [])),
-                ),
+    with SessionLocal() as db:
+        try:
+            db.execute(
+                text("""
+                    INSERT INTO lotes_metadados (id, nome_lote, base_legal, analista_responsavel)
+                    VALUES (:id, :nome, :base, :analista)
+                """),
+                {"id": lote_id, "nome": nome_lote, "base": base_legal, "analista": analista}
             )
 
-        conn.commit()
-    total = len(metadados)
-    #gere log
-    with SessionLocal as db:
-        outbox_msg = await publisher.create_log_msg(m.get("crm_responsavel"),
-                                        "Ingestao de metadados")
-        db.add(outbox_msg)
-        db.commit()
-    if total > 0:
-        calcular_e_salvar(lote_id)
+            # 2. Insere os Metadados
+            for m in metadados:
+                db.execute(
+                    text("""
+                        INSERT INTO metadados
+                        (id, id_lote, origem, temporalidade, crm_responsavel, tipo_dado, categoria, base_legal, criptografado, atores_com_acesso)
+                        VALUES (:id, :id_lote, :origem, :temp, :crm, :tipo, :cat, :base, :cripto, :atores::jsonb)
+                    """),
+                    {
+                        "id": str(uuid4()), "id_lote": lote_id, "origem": m["origem"], 
+                        "temp": m["temporalidade"], "crm": m.get("crm_responsavel"),
+                        "tipo": m["tipo_dado"], "cat": m["categoria"], "base": m["base_legal"],
+                        "cripto": m["criptografado"], "atores": json.dumps(m.get("atores_com_acesso", []))
+                    }
+                )
+
+            # 3. Salva o Log no Outbox do matriz_service (se ele tiver um)
+            # Se não tiver, chame a função enfileirar_log() que fizemos antes
+            db.execute(
+                text("""
+                    INSERT INTO outbox_messages (id, queue_name, payload, status)
+                    VALUES (:id, :queue, :payload::jsonb, 'PENDENTE')
+                """),
+                {
+                    "id": str(uuid4()), 
+                    "queue": "logs_auditoria_queue",
+                    "payload": json.dumps({
+                        "usuario": analista or "sistema",
+                        "acao": "INGESTAO_METADADOS",
+                        "detalhes": {"lote_id": lote_id, "total": len(metadados)}
+                    })
+                }
+            )  
+            # 4. COMMIT ATÔMICO (Salva tudo e enfileira o log)
+            db.commit()
+            logger.info(f"Lote {lote_id} ingerido com sucesso.")
+
+        except Exception as e:
+            db.rollback()
+            logger.error(f"Falha ao ingerir lote: {e}")
+            raise
+
+    # 5. Fora da transação: dispara o cálculo da matriz (se aplicável)
+    if len(metadados) > 0:
+        try:
+            # Aqui o matriz_service chama a própria função de cálculo
+            from app.servico_matriz import calcular_e_salvar
+            calcular_e_salvar(lote_id)
+        except Exception as exc:
+            logger.error(f"Falha ao calcular matriz do lote {lote_id}: {exc}")
 
 
 @asynccontextmanager
