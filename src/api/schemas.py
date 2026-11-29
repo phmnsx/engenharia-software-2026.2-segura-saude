@@ -55,6 +55,8 @@ class LoteMetadadosSummaryOut(BaseModel):
     analista_responsavel: Optional[str] = None
     data_criacao: datetime
     total_metadados: int
+    status: Optional[str] = None
+    mensagem: Optional[str] = None
 
 
 class DetalheItemRiscoOut(BaseModel):

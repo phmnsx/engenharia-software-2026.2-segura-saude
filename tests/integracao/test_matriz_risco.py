@@ -21,14 +21,28 @@ LOG_API_URL = os.getenv("LOG_API_URL", "http://localhost:8005")
 
 @pytest.fixture(scope="module", autouse=True)
 def ensure_services_running():
-    # Inicializa os serviços necessários para o teste
     subprocess.run(
-        [
-            "docker", "compose", "up", "-d", "--wait",
-            "metadados-db", "log-db", "log-service", "gateway-1",
-        ],
-        check=True,
+        ["docker", "compose", "down", "-v", "--remove-orphans"],
+        check=False,
     )
+    # Inicializa os serviços necessários para o teste
+    try:
+        subprocess.run(
+            [
+                "docker", "compose", "up", "-d", "--wait",
+                "metadados-db", "log-db", "api-outbox-db", "matriz-outbox-db",
+                "rabbitmq", "log-service", "matriz-service", "gateway-1",
+            ],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+    except subprocess.CalledProcessError as e:
+        print("ERRO NO DOCKER!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!")
+        print("STDERR:", e.stderr)
+        print("STDOUT:", e.stdout)
+        raise
+
     # Aguarda o gateway responder
     for _ in range(15):
         try:
@@ -50,14 +64,14 @@ def ensure_services_running():
 
 class TestMatrizRiscoEndpoints:
 
-    def test_calcular_lote_inexistente_retorna_404(self):
-        """Calcular matriz para lote inexistente deve retornar HTTP 404."""
+    def test_calcular_lote_inexistente_enfileira_sem_quebrar(self):
+        """Calcular matriz retorna HTTP 202 (assíncrono) e o consumidor descarta lote inexistente."""
         resp = requests.post(
             f"{API_URL}/matriz/lotes/00000000-0000-0000-0000-000000000000/calcular",
             timeout=5,
         )
-        assert resp.status_code == 404
-        assert "Lote não encontrado" in resp.json()["detail"]
+        assert resp.status_code == 202
+        assert resp.json()["status"] == "PENDENTE"
 
     def test_obter_matriz_lote_inexistente_retorna_404(self):
         """Consultar matriz para lote inexistente deve retornar HTTP 404."""
@@ -81,6 +95,12 @@ class TestMatrizRiscoEndpoints:
         )
         assert lote_resp.status_code == 201
         lote_id = lote_resp.json()["id"]
+
+        # Aguarda processamento assíncrono da ingestão
+        for _ in range(15):
+            if requests.get(f"{API_URL}/metadados/lotes/{lote_id}", timeout=5).status_code == 200:
+                break
+            time.sleep(1)
 
         resp = requests.get(f"{API_URL}/matriz/lotes/{lote_id}", timeout=5)
         assert resp.status_code == 404
@@ -109,10 +129,15 @@ class TestMatrizRiscoEndpoints:
         assert lote_resp.status_code == 201
         lote_id = lote_resp.json()["id"]
 
-        # GET direto na matriz do lote sem ter acionado POST /matriz/lotes/{id}/calcular
-        resp = requests.get(f"{API_URL}/matriz/lotes/{lote_id}", timeout=5)
-        assert resp.status_code == 200
-        matriz = resp.json()
+        # GET direto na matriz do lote após ingestão assíncrona
+        matriz = None
+        for _ in range(20):
+            resp = requests.get(f"{API_URL}/matriz/lotes/{lote_id}", timeout=5)
+            if resp.status_code == 200:
+                matriz = resp.json()
+                break
+            time.sleep(1)
+        assert matriz is not None
         assert matriz["id_lote"] == lote_id
         assert matriz["nivel_risco"] == 0
 
@@ -143,33 +168,48 @@ class TestMatrizRiscoEndpoints:
         assert lote_resp.status_code == 201
         lote_id = lote_resp.json()["id"]
 
-        # 2. Executa o cálculo síncrono da matriz (POST /matriz/lotes/{id}/calcular)
-        calc_resp = requests.post(f"{API_URL}/matriz/lotes/{lote_id}/calcular", timeout=5)
-        assert calc_resp.status_code == 200
-        matriz = calc_resp.json()
+        # Aguarda ingestão do lote
+        for _ in range(15):
+            if requests.get(f"{API_URL}/metadados/lotes/{lote_id}", timeout=5).status_code == 200:
+                break
+            time.sleep(1)
 
-        assert matriz["id_lote"] == lote_id
-        assert matriz["nivel_risco"] == 3  # CRÍTICO
-        assert "URGENTE: Criptografar" in matriz["recomendacao_acao"]
-        assert "Revogar o acesso" in matriz["recomendacao_acao"]
-        assert "Manter log de acesso" in matriz["recomendacao_acao"]
-        assert len(matriz["detalhes"]) == 1
-        assert matriz["detalhes"][0]["nivel_risco"] == 3
-        assert matriz["detalhes"][0]["sensibilidade"] == "SENSÍVEL_SAÚDE"
+        # 2. Executa o cálculo assíncrono da matriz (POST /matriz/lotes/{id}/calcular)
+        calc_resp = requests.post(f"{API_URL}/matriz/lotes/{lote_id}/calcular", timeout=5)
+        assert calc_resp.status_code == 202
+        calc_body = calc_resp.json()
+        assert calc_body["status"] == "PENDENTE"
 
         # 3. Consulta a matriz persistida (GET /matriz/lotes/{id})
-        get_resp = requests.get(f"{API_URL}/matriz/lotes/{lote_id}", timeout=5)
-        assert get_resp.status_code == 200
-        matriz_get = get_resp.json()
-        assert matriz_get["id"] == matriz["id"]
-        assert matriz_get["nivel_risco"] == 3
-        assert matriz_get["recomendacao_acao"] == matriz["recomendacao_acao"]
+        matriz_get = None
+        for _ in range(20):
+            get_resp = requests.get(f"{API_URL}/matriz/lotes/{lote_id}", timeout=5)
+            if get_resp.status_code == 200:
+                matriz_get = get_resp.json()
+                break
+            time.sleep(1)
+        assert matriz_get is not None
+        assert matriz_get["id_lote"] == lote_id
+        assert matriz_get["nivel_risco"] == 3  # CRÍTICO
+        assert "URGENTE: Criptografar" in matriz_get["recomendacao_acao"]
+        assert "Revogar o acesso" in matriz_get["recomendacao_acao"]
+        assert "Manter log de acesso" in matriz_get["recomendacao_acao"]
+        assert len(matriz_get["detalhes"]) == 1
+        assert matriz_get["detalhes"][0]["nivel_risco"] == 3
+        assert matriz_get["detalhes"][0]["sensibilidade"] == "SENSÍVEL_SAÚDE"
 
         # 4. Verifica registro de log no Serviço de Log
-        time.sleep(1)
-        log_resp = requests.get(f"{LOG_API_URL}/logs/system?limit=20", timeout=5)
-        assert log_resp.status_code == 200
-        logs = log_resp.json()
+        logs = []
+        for _ in range(15):
+            log_resp = requests.get(f"{LOG_API_URL}/logs/system?limit=20", timeout=5)
+            assert log_resp.status_code == 200
+            logs = log_resp.json()
+            if any(
+                lote_id in str(log.get("context", {})) and "Matriz de risco calculada" in log.get("message", "")
+                for log in logs
+            ):
+                break
+            time.sleep(1)
         assert any(
             lote_id in str(log.get("context", {})) and "Matriz de risco calculada" in log.get("message", "")
             for log in logs
@@ -200,10 +240,22 @@ class TestMatrizRiscoEndpoints:
         assert lote_resp.status_code == 201
         lote_id = lote_resp.json()["id"]
 
-        calc_resp = requests.post(f"{API_URL}/matriz/lotes/{lote_id}/calcular", timeout=5)
-        assert calc_resp.status_code == 200
-        matriz = calc_resp.json()
+        for _ in range(15):
+            if requests.get(f"{API_URL}/metadados/lotes/{lote_id}", timeout=5).status_code == 200:
+                break
+            time.sleep(1)
 
+        calc_resp = requests.post(f"{API_URL}/matriz/lotes/{lote_id}/calcular", timeout=5)
+        assert calc_resp.status_code == 202
+
+        matriz = None
+        for _ in range(20):
+            get_resp = requests.get(f"{API_URL}/matriz/lotes/{lote_id}", timeout=5)
+            if get_resp.status_code == 200:
+                matriz = get_resp.json()
+                break
+            time.sleep(1)
+        assert matriz is not None
         assert matriz["nivel_risco"] == 0  # BAIXO
         assert "Manter log de acesso ativo" in matriz["recomendacao_acao"]
         assert len(matriz["detalhes"]) == 1

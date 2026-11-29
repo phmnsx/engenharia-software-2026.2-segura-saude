@@ -1,73 +1,120 @@
 """
 ControladorMatriz – Endpoints para cálculo e consulta da Matriz de Risco (RF001, DT03).
 
-Disponibiliza o motor de cálculo síncrono da Matriz de Risco baseado na LGPD (DT03, DT02)
-e integra com o Serviço de Log para auditoria de cada cálculo efetuado.
+O gateway encaminha solicitações de cálculo (POST) via Outbox/RabbitMQ para o
+Serviço de Matriz e consultas (GET) via HTTP.
 """
 
 import json
+import logging
+import os
+import urllib.error
+import urllib.request
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, HTTPException
+import httpx
 
-from api.db import get_connection
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy.orm import Session
+
 from api.schemas import MatrizDeRiscoOut
-from api.servico_matriz import LoteSemMetadadosError, calcular_e_salvar
+from common.outbox.db import get_db
+from common.rabbitmqconfig.publisher import RabbitMQPublisher
+
+logger = logging.getLogger(__name__)
+MATRIZ_SERVICE_URL = os.getenv("MATRIZ_SERVICE_URL", "http://matriz-service:8000")
+TIMEOUT_SEGUNDOS = 5.0
 
 router = APIRouter(prefix="/matriz", tags=["Matriz de Risco"])
+publisher = RabbitMQPublisher()
 
 
-# ── POST /matriz/lotes/{lote_id}/calcular ──────────────────────────────
-@router.post("/lotes/{lote_id}/calcular", response_model=MatrizDeRiscoOut, status_code=200)
-def calcular_matriz_risco(lote_id: UUID):
+def _chamar_servico_matriz(metodo: str, caminho: str):
+    req = urllib.request.Request(
+        f"{MATRIZ_SERVICE_URL}{caminho}",
+        headers={"Content-Type": "application/json"},
+        method=metodo,
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=TIMEOUT_SEGUNDOS) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            detalhe = "Recurso não encontrado."
+            try:
+                detalhe = json.loads(e.read().decode("utf-8")).get("detail", detalhe)
+            except Exception:
+                pass
+            raise HTTPException(status_code=404, detail=detalhe)
+        raise HTTPException(
+            status_code=502,
+            detail="O Serviço de Matriz recusou a requisição.",
+        )
+    except (urllib.error.URLError, TimeoutError):
+        raise HTTPException(
+            status_code=503,
+            detail="Serviço de Matriz indisponível no momento.",
+        )
+
+
+async def _lote_confirmado_sem_metadados(lote_id: UUID) -> bool:
     """
-    Executa o cálculo síncrono da Matriz de Risco para um lote de metadados (RF001, DT03).
-    Cruza sensibilidade do dado, ausência de criptografia e superfície de acesso de atores,
-    gerando o nível consolidado e a ação recomendada correspondente.
+    Consulta o Serviço de Matriz por HTTP antes de enfileirar o cálculo.
+    Só retorna True quando o lote existe e não tem metadados. Lote ainda não
+    ingerido (consistência eventual) ou serviço indisponível não bloqueiam o
+    enfileiramento, para preservar a resiliência do Outbox.
     """
     try:
-        matriz = calcular_e_salvar(lote_id)
-    except LoteSemMetadadosError:
+        async with httpx.AsyncClient(timeout=TIMEOUT_SEGUNDOS) as client:
+            resp = await client.get(f"{MATRIZ_SERVICE_URL}/metadados/lotes/{lote_id}")
+    except httpx.RequestError:
+        return False
+    if resp.status_code != 200:
+        return False
+    return not resp.json().get("metadados")
+
+
+# ── POST /matriz/lotes/{lote_id}/calcular (assíncrono via Outbox/RabbitMQ) ─
+@router.post("/lotes/{lote_id}/calcular", status_code=202)
+async def calcular_matriz_risco(lote_id: UUID, db: Session = Depends(get_db)):
+    """
+    Solicita o cálculo assíncrono da Matriz de Risco gravando a tarefa no Outbox
+    para publicação na fila do RabbitMQ (ASR06).
+    """
+    if await _lote_confirmado_sem_metadados(lote_id):
         raise HTTPException(
             status_code=422,
             detail="Lote sem metadados: não há o que calcular.",
         )
-    if not matriz:
-        raise HTTPException(status_code=404, detail="Lote não encontrado.")
-    return matriz
+
+    lote_id = str(lote_id)
+    id_matriz = str(uuid4())
+    try:
+        outbox_msg = await publisher.create_matriz_msg(
+            id_lote=lote_id,
+            id_matriz=id_matriz,
+        )
+        db.add(outbox_msg)
+        db.commit()
+    except Exception as e:
+        db.rollback()
+        logger.error(f"Erro ao enfileirar cálculo da matriz para lote {lote_id}: {e}")
+        raise HTTPException(
+            status_code=503,
+            detail="Mensageria indisponível. O cálculo não foi enfileirado; tente novamente.",
+        )
+    return {
+        "id_matriz": id_matriz,
+        "id_lote": lote_id,
+        "status": "PENDENTE",
+        "mensagem": "Cálculo da matriz de risco enfileirado.",
+    }
 
 
-# ── GET /matriz/lotes/{lote_id} ─────────────────────────────────────────
+# ── GET /matriz/lotes/{lote_id} (somente leitura via HTTP) ─────────────
 @router.get("/lotes/{lote_id}", response_model=MatrizDeRiscoOut)
 def obter_matriz_risco(lote_id: UUID):
     """
     Retorna a Matriz de Risco mais recente calculada para o lote informado.
     """
-    with get_connection() as conn, conn.cursor() as cur:
-        # Verifica se o lote existe
-        cur.execute("SELECT id FROM lotes_metadados WHERE id = %s;", (lote_id,))
-        if not cur.fetchone():
-            raise HTTPException(status_code=404, detail="Lote não encontrado.")
-
-        # Busca a matriz mais recente do lote
-        cur.execute(
-            """
-            SELECT id, id_lote, nivel_risco, recomendacao_acao, detalhes, data_hora
-            FROM matrizes_risco
-            WHERE id_lote = %s
-            ORDER BY data_hora DESC
-            LIMIT 1;
-            """,
-            (lote_id,),
-        )
-        matriz = cur.fetchone()
-        if not matriz:
-            raise HTTPException(
-                status_code=404,
-                detail="Matriz de risco ainda não calculada para este lote.",
-            )
-
-        if isinstance(matriz.get("detalhes"), str):
-            matriz["detalhes"] = json.loads(matriz["detalhes"])
-
-        return matriz
+    return _chamar_servico_matriz("GET", f"/matriz/lotes/{lote_id}")
