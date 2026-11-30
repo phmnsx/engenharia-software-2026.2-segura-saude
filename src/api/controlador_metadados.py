@@ -9,7 +9,7 @@ import json
 import logging
 import os
 from typing import Optional
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import httpx
 from fastapi import APIRouter, Depends, Form, HTTPException, Query
@@ -109,7 +109,7 @@ async def listar_lotes(limit: int = Query(50, ge=1, le=500)):
 
 # ── GET /metadados/lotes/{lote_id} ──────────────────────────────────────
 @router.get("/lotes/{lote_id}", response_model=LoteMetadadosOut)
-async def obter_lote(lote_id: str):
+async def obter_lote(lote_id: UUID):
     async with httpx.AsyncClient(timeout=5.0) as client:
         try:
             response = await client.get(f"{MATRIZ_SERVICE_URL}/metadados/lotes/{lote_id}")

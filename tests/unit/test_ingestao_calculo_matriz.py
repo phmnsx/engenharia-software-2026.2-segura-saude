@@ -1,5 +1,6 @@
 from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
+from fastapi import HTTPException
 
 from api.auth_routes import LoginRequest, login
 from api.controlador_log import registrar_audit_log
@@ -33,7 +34,11 @@ def test_criar_lote_json_salva_no_outbox():
 async def test_calcular_matriz_risco_salva_no_outbox():
     mock_db = MagicMock()
 
-    resultado = await calcular_matriz_risco("lote-abc-123", db=mock_db)
+    with patch(
+        "api.controlador_matriz._lote_confirmado_sem_metadados",
+        new=AsyncMock(return_value=False),
+    ):
+        resultado = await calcular_matriz_risco("lote-abc-123", db=mock_db)
 
     assert resultado["status"] == "PENDENTE"
     assert resultado["id_lote"] == "lote-abc-123"
@@ -43,6 +48,21 @@ async def test_calcular_matriz_risco_salva_no_outbox():
     assert outbox_msg.payload["id_lote"] == "lote-abc-123"
     assert outbox_msg.payload["id_matriz"] == resultado["id_matriz"]
     assert mock_db.commit.called
+
+
+@pytest.mark.asyncio
+async def test_calcular_matriz_risco_lote_sem_metadados_retorna_422_sem_enfileirar():
+    mock_db = MagicMock()
+
+    with patch(
+        "api.controlador_matriz._lote_confirmado_sem_metadados",
+        new=AsyncMock(return_value=True),
+    ):
+        with pytest.raises(HTTPException) as exc:
+            await calcular_matriz_risco("lote-vazio", db=mock_db)
+
+    assert exc.value.status_code == 422
+    assert not mock_db.add.called
 
 
 @pytest.mark.asyncio
