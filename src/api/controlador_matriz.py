@@ -10,7 +10,9 @@ import logging
 import os
 import urllib.error
 import urllib.request
-from uuid import uuid4
+from uuid import UUID, uuid4
+
+import httpx
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
@@ -55,13 +57,37 @@ def _chamar_servico_matriz(metodo: str, caminho: str):
         )
 
 
+async def _lote_confirmado_sem_metadados(lote_id: UUID) -> bool:
+    """
+    Consulta o Serviço de Matriz por HTTP antes de enfileirar o cálculo.
+    Só retorna True quando o lote existe e não tem metadados. Lote ainda não
+    ingerido (consistência eventual) ou serviço indisponível não bloqueiam o
+    enfileiramento, para preservar a resiliência do Outbox.
+    """
+    try:
+        async with httpx.AsyncClient(timeout=TIMEOUT_SEGUNDOS) as client:
+            resp = await client.get(f"{MATRIZ_SERVICE_URL}/metadados/lotes/{lote_id}")
+    except httpx.RequestError:
+        return False
+    if resp.status_code != 200:
+        return False
+    return not resp.json().get("metadados")
+
+
 # ── POST /matriz/lotes/{lote_id}/calcular (assíncrono via Outbox/RabbitMQ) ─
 @router.post("/lotes/{lote_id}/calcular", status_code=202)
-async def calcular_matriz_risco(lote_id: str, db: Session = Depends(get_db)):
+async def calcular_matriz_risco(lote_id: UUID, db: Session = Depends(get_db)):
     """
     Solicita o cálculo assíncrono da Matriz de Risco gravando a tarefa no Outbox
     para publicação na fila do RabbitMQ (ASR06).
     """
+    if await _lote_confirmado_sem_metadados(lote_id):
+        raise HTTPException(
+            status_code=422,
+            detail="Lote sem metadados: não há o que calcular.",
+        )
+
+    lote_id = str(lote_id)
     id_matriz = str(uuid4())
     try:
         outbox_msg = await publisher.create_matriz_msg(
@@ -87,7 +113,7 @@ async def calcular_matriz_risco(lote_id: str, db: Session = Depends(get_db)):
 
 # ── GET /matriz/lotes/{lote_id} (somente leitura via HTTP) ─────────────
 @router.get("/lotes/{lote_id}", response_model=MatrizDeRiscoOut)
-def obter_matriz_risco(lote_id: str):
+def obter_matriz_risco(lote_id: UUID):
     """
     Retorna a Matriz de Risco mais recente calculada para o lote informado.
     """

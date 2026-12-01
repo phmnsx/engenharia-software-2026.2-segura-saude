@@ -3,6 +3,7 @@ from contextlib import asynccontextmanager
 import json
 import logging
 from typing import Optional
+from uuid import UUID
 
 from fastapi import FastAPI, HTTPException, Query
 from pydantic import BaseModel
@@ -37,6 +38,12 @@ async def _processar_tarefa_matriz(payload: dict):
             if cur.fetchone():
                 logger.info(f"[Idempotência] Cálculo {id_msg} já realizado. Ignorando.")
                 return
+        cur.execute("SELECT 1 FROM metadados WHERE id_lote = %s LIMIT 1;", (lote_id,))
+        if not cur.fetchone():
+            # Lote inexistente ou sem metadados: não grava matriz vazia (fix-1).
+            # Finaliza a mensagem (ACK) em vez de reenfileirar.
+            logger.warning(f"Lote {lote_id} inexistente ou sem metadados ao calcular matriz; mensagem finalizada.")
+            return
         try:
             resultado = calcular_e_salvar(
                 lote_id, matriz_id=matriz_id, event_id=id_msg, cursor=cur
@@ -84,7 +91,7 @@ async def health():
 
 
 @app.get("/matriz/lotes/{lote_id}")
-def obter_matriz_risco(lote_id: str):
+def obter_matriz_risco(lote_id: UUID):
     with get_connection() as conn, conn.cursor() as cur:
         cur.execute("SELECT id FROM lotes_metadados WHERE id = %s;", (lote_id,))
         if not cur.fetchone():
@@ -118,7 +125,7 @@ def listar_lotes(limit: int = Query(50, ge=1, le=500)):
 
 
 @app.get("/metadados/lotes/{lote_id}")
-def obter_lote(lote_id: str):
+def obter_lote(lote_id: UUID):
     lote = obter_lote_service(lote_id=lote_id)
     if not lote:
         raise HTTPException(status_code=404, detail="Lote não encontrado.")

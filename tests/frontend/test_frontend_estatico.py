@@ -32,9 +32,17 @@ def test_paginas_existem_e_referenciam_arquivos_reais():
                 assert (PUBLIC / alvo).is_file(), f"{nome}.html referencia arquivo inexistente: {alvo}"
 
 
-def test_login_tem_nome_e_perfil():
+def test_login_tem_email_e_senha():
     ids = {a.get("id") for _, a in carregar("index")}
-    assert {"nome", "perfil", "form-login"} <= ids
+    assert {"email", "senha", "form-login"} <= ids
+    assert "perfil" not in ids
+
+
+def test_login_usa_backend_e_envia_token():
+    login = (PUBLIC / "js" / "login.js").read_text(encoding="utf-8")
+    api = (PUBLIC / "js" / "api.js").read_text(encoding="utf-8")
+    assert "/auth/login" in api and "Authorization" in api
+    assert "localStorage" not in login and "entrar(nome, perfil)" not in login
 
 
 def test_formularios_exigem_base_legal_rn01():
