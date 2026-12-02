@@ -10,6 +10,7 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
+from api.auth_routes import ANALISTA, require_roles
 from api.schemas import ExtracaoBancoIn, LoteMetadadosOut
 from common.outbox.db import get_db
 from common.outbox.log.logging import send_system_log
@@ -79,7 +80,7 @@ class ControladorExtracao:
 controlador_extracao = ControladorExtracao()
 
 
-@router.post("/banco-sintetico", response_model=LoteMetadadosOut, status_code=201)
+@router.post("/banco-sintetico", response_model=LoteMetadadosOut, status_code=201, dependencies=[Depends(require_roles(ANALISTA))])
 async def extrair_metadados_banco_sintetico(
     payload: ExtracaoBancoIn,
     db: Session = Depends(get_db),

@@ -2,7 +2,7 @@ import logging
 import os
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 import jwt
 from pydantic import BaseModel
@@ -16,7 +16,10 @@ from common.outbox.models.outbox import OutboxMessage
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/auth", tags=["Autenticação"])
 auth_service = AuthService()
-bearer_scheme = HTTPBearer()
+bearer_scheme = HTTPBearer(auto_error=False)
+
+ANALISTA = "ANALISTA"
+DESENVOLVEDOR = "DESENVOLVEDOR"
 
 # Bloqueio de conta após falhas consecutivas de login (RF003 / feat-7b).
 MAX_FALHAS_LOGIN = int(os.getenv("LOGIN_MAX_FALHAS", "5"))
@@ -34,12 +37,14 @@ class LoginResponse(BaseModel):
     role: str
 
 
-def _registrar_auditoria_login(
+def _registrar_auditoria(
     db: Session,
     email: str,
     role: str,
+    acao: str,
+    recurso: str,
     status_evento: str,
-    motivo: str | None = None,
+    detalhes: dict | None = None,
 ):
     try:
         event_id = str(uuid4())
@@ -48,15 +53,15 @@ def _registrar_auditoria_login(
             queue_name="logs_auditoria_queue",
             payload={
                 "usuario": email,
-                "acao": "LOGIN",
+                "acao": acao,
                 "detalhes": {
                     "event_id": event_id,
                     "actor_id": email,
                     "actor_role": role,
-                    "action": "LOGIN",
-                    "resource": "/auth/login",
+                    "action": acao,
+                    "resource": recurso,
                     "status": status_evento,
-                    "details": {"email": email, **({"motivo": motivo} if motivo else {})},
+                    "details": {"email": email, **(detalhes or {})},
                 },
             },
         )
@@ -64,7 +69,20 @@ def _registrar_auditoria_login(
         db.commit()
     except Exception as e:
         db.rollback()
-        logger.warning(f"Não foi possível enfileirar auditoria de login no Outbox: {e}")
+        logger.warning(f"Não foi possível enfileirar auditoria de {acao} no Outbox: {e}")
+
+
+def _registrar_auditoria_login(
+    db: Session,
+    email: str,
+    role: str,
+    status_evento: str,
+    motivo: str | None = None,
+):
+    _registrar_auditoria(
+        db, email, role, "LOGIN", "/auth/login", status_evento,
+        {"motivo": motivo} if motivo else None,
+    )
 
 
 def _segundos_bloqueio_restante(db: Session, email: str) -> int:
@@ -132,8 +150,14 @@ def _zerar_falhas(db: Session, email: str) -> None:
 
 
 def get_current_user(
-    credentials: HTTPAuthorizationCredentials = Depends(bearer_scheme),
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
 ) -> dict:
+    if credentials is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Token ausente.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
     try:
         return auth_service.decode_token(credentials.credentials)
     except jwt.ExpiredSignatureError:
@@ -148,15 +172,31 @@ def get_current_user(
         )
 
 
-def require_role(allowed_role: str):
-    """Helper já pronto para segregação RBAC (ASR04 / CQ05) nas próximas rotas."""
-    def _checker(user: dict = Depends(get_current_user)) -> dict:
-        if user.get("role") != allowed_role:
+def require_roles(*perfis: str):
+    permitidos = frozenset(perfis)
+
+    def _checker(
+        request: Request,
+        user: dict = Depends(get_current_user),
+        db: Session = Depends(get_db),
+    ) -> dict:
+        if user.get("role") not in permitidos:
+            _registrar_auditoria(
+                db,
+                user.get("email", "desconhecido"),
+                user.get("role", "DESCONHECIDO"),
+                "ACESSO",
+                f"{request.method} {request.url.path}",
+                "DENIED",
+                {"motivo": "perfil_insuficiente", "perfis_permitidos": sorted(permitidos)},
+            )
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail=f"Acesso negado: perfil {allowed_role} obrigatório.",
+                detail="Acesso negado: o perfil não tem permissão para este recurso.",
             )
         return user
+
+    _checker.perfis = permitidos
     return _checker
 
 

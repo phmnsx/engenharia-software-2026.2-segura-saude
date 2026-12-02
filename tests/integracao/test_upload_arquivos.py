@@ -10,6 +10,8 @@ import time
 import pytest
 import requests
 
+from tests.auth_helper import auth_headers
+
 API_URL = os.getenv("API_URL", "http://localhost:8082")
 LOG_API_URL = os.getenv("LOG_API_URL", "http://localhost:8005")
 
@@ -60,7 +62,7 @@ class TestUploadMetadadosArquivos:
                 "base_legal": "Tutela da Saúde",
                 "analista_responsavel": "analista_upload",
             },
-            timeout=5,
+            timeout=5, headers=auth_headers("ANALISTA"),
         )
         assert resp.status_code == 201
         body = resp.json()
@@ -69,7 +71,7 @@ class TestUploadMetadadosArquivos:
 
         lote = None
         for _ in range(15):
-            get_resp = requests.get(f"{API_URL}/metadados/lotes/{lote_id}", timeout=5)
+            get_resp = requests.get(f"{API_URL}/metadados/lotes/{lote_id}", timeout=5, headers=auth_headers("ANALISTA"))
             if get_resp.status_code == 200:
                 lote = get_resp.json()
                 break
@@ -107,7 +109,7 @@ class TestUploadMetadadosArquivos:
         resp = requests.post(
             f"{API_URL}/metadados/upload",
             files={"arquivo": ("lote_teste.json", json_conteudo.encode("utf-8"), "application/json")},
-            timeout=5,
+            timeout=5, headers=auth_headers("ANALISTA"),
         )
         assert resp.status_code == 201
         body = resp.json()
@@ -117,7 +119,7 @@ class TestUploadMetadadosArquivos:
         lote_id = body["id"]
         encontrado = False
         for _ in range(15):
-            if requests.get(f"{API_URL}/metadados/lotes/{lote_id}", timeout=5).status_code == 200:
+            if requests.get(f"{API_URL}/metadados/lotes/{lote_id}", timeout=5, headers=auth_headers("ANALISTA")).status_code == 200:
                 encontrado = True
                 break
             time.sleep(1)
@@ -128,7 +130,7 @@ class TestUploadMetadadosArquivos:
         resp = requests.post(
             f"{API_URL}/metadados/upload",
             files={"arquivo": ("sem_bl.csv", csv_conteudo.encode("utf-8"), "text/csv")},
-            timeout=5,
+            timeout=5, headers=auth_headers("ANALISTA"),
         )
         assert resp.status_code == 400
 
@@ -138,7 +140,7 @@ class TestUploadMetadadosArquivos:
             f"{API_URL}/metadados/upload",
             files={"arquivo": ("cab_errado.csv", csv_conteudo.encode("utf-8"), "text/csv")},
             data={"base_legal": "Consentimento"},
-            timeout=5,
+            timeout=5, headers=auth_headers("ANALISTA"),
         )
         assert resp.status_code == 400
 
@@ -147,7 +149,7 @@ class TestUploadMetadadosArquivos:
             f"{API_URL}/metadados/upload",
             files={"arquivo": ("malformado.json", b"{ invalido", "application/json")},
             data={"base_legal": "Consentimento"},
-            timeout=5,
+            timeout=5, headers=auth_headers("ANALISTA"),
         )
         assert resp.status_code == 400
 
@@ -157,6 +159,6 @@ class TestUploadMetadadosArquivos:
             f"{API_URL}/metadados/upload",
             files={"arquivo": ("grande.csv", conteudo_grande, "text/csv")},
             data={"base_legal": "Consentimento"},
-            timeout=15,
+            timeout=15, headers=auth_headers("ANALISTA"),
         )
         assert resp.status_code == 413

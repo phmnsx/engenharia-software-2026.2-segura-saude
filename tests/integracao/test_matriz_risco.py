@@ -15,6 +15,8 @@ import time
 import pytest
 import requests
 
+from tests.auth_helper import auth_headers
+
 API_URL = os.getenv("API_URL", "http://localhost:8082")
 LOG_API_URL = os.getenv("LOG_API_URL", "http://localhost:8005")
 
@@ -68,7 +70,7 @@ class TestMatrizRiscoEndpoints:
         """Calcular matriz retorna HTTP 202 (assíncrono) e o consumidor descarta lote inexistente."""
         resp = requests.post(
             f"{API_URL}/matriz/lotes/00000000-0000-0000-0000-000000000000/calcular",
-            timeout=5,
+            timeout=5, headers=auth_headers("ANALISTA"),
         )
         assert resp.status_code == 202
         assert resp.json()["status"] == "PENDENTE"
@@ -77,7 +79,7 @@ class TestMatrizRiscoEndpoints:
         """Consultar matriz para lote inexistente deve retornar HTTP 404."""
         resp = requests.get(
             f"{API_URL}/matriz/lotes/00000000-0000-0000-0000-000000000000",
-            timeout=5,
+            timeout=5, headers=auth_headers("ANALISTA"),
         )
         assert resp.status_code == 404
         assert "Lote não encontrado" in resp.json()["detail"]
@@ -91,18 +93,18 @@ class TestMatrizRiscoEndpoints:
                 "base_legal": "Consentimento",
                 "metadados": [],
             },
-            timeout=5,
+            timeout=5, headers=auth_headers("ANALISTA"),
         )
         assert lote_resp.status_code == 201
         lote_id = lote_resp.json()["id"]
 
         # Aguarda processamento assíncrono da ingestão
         for _ in range(15):
-            if requests.get(f"{API_URL}/metadados/lotes/{lote_id}", timeout=5).status_code == 200:
+            if requests.get(f"{API_URL}/metadados/lotes/{lote_id}", timeout=5, headers=auth_headers("ANALISTA")).status_code == 200:
                 break
             time.sleep(1)
 
-        resp = requests.get(f"{API_URL}/matriz/lotes/{lote_id}", timeout=5)
+        resp = requests.get(f"{API_URL}/matriz/lotes/{lote_id}", timeout=5, headers=auth_headers("ANALISTA"))
         assert resp.status_code == 404
         assert "ainda não calculada" in resp.json()["detail"]
 
@@ -125,14 +127,14 @@ class TestMatrizRiscoEndpoints:
                 }
             ],
         }
-        lote_resp = requests.post(f"{API_URL}/metadados/lotes", json=payload, timeout=5)
+        lote_resp = requests.post(f"{API_URL}/metadados/lotes", json=payload, timeout=5, headers=auth_headers("ANALISTA"))
         assert lote_resp.status_code == 201
         lote_id = lote_resp.json()["id"]
 
         # GET direto na matriz do lote após ingestão assíncrona
         matriz = None
         for _ in range(20):
-            resp = requests.get(f"{API_URL}/matriz/lotes/{lote_id}", timeout=5)
+            resp = requests.get(f"{API_URL}/matriz/lotes/{lote_id}", timeout=5, headers=auth_headers("ANALISTA"))
             if resp.status_code == 200:
                 matriz = resp.json()
                 break
@@ -164,18 +166,18 @@ class TestMatrizRiscoEndpoints:
                 }
             ],
         }
-        lote_resp = requests.post(f"{API_URL}/metadados/lotes", json=payload, timeout=5)
+        lote_resp = requests.post(f"{API_URL}/metadados/lotes", json=payload, timeout=5, headers=auth_headers("ANALISTA"))
         assert lote_resp.status_code == 201
         lote_id = lote_resp.json()["id"]
 
         # Aguarda ingestão do lote
         for _ in range(15):
-            if requests.get(f"{API_URL}/metadados/lotes/{lote_id}", timeout=5).status_code == 200:
+            if requests.get(f"{API_URL}/metadados/lotes/{lote_id}", timeout=5, headers=auth_headers("ANALISTA")).status_code == 200:
                 break
             time.sleep(1)
 
         # 2. Executa o cálculo assíncrono da matriz (POST /matriz/lotes/{id}/calcular)
-        calc_resp = requests.post(f"{API_URL}/matriz/lotes/{lote_id}/calcular", timeout=5)
+        calc_resp = requests.post(f"{API_URL}/matriz/lotes/{lote_id}/calcular", timeout=5, headers=auth_headers("ANALISTA"))
         assert calc_resp.status_code == 202
         calc_body = calc_resp.json()
         assert calc_body["status"] == "PENDENTE"
@@ -183,7 +185,7 @@ class TestMatrizRiscoEndpoints:
         # 3. Consulta a matriz persistida (GET /matriz/lotes/{id})
         matriz_get = None
         for _ in range(20):
-            get_resp = requests.get(f"{API_URL}/matriz/lotes/{lote_id}", timeout=5)
+            get_resp = requests.get(f"{API_URL}/matriz/lotes/{lote_id}", timeout=5, headers=auth_headers("ANALISTA"))
             if get_resp.status_code == 200:
                 matriz_get = get_resp.json()
                 break
@@ -236,21 +238,21 @@ class TestMatrizRiscoEndpoints:
                 }
             ],
         }
-        lote_resp = requests.post(f"{API_URL}/metadados/lotes", json=payload, timeout=5)
+        lote_resp = requests.post(f"{API_URL}/metadados/lotes", json=payload, timeout=5, headers=auth_headers("ANALISTA"))
         assert lote_resp.status_code == 201
         lote_id = lote_resp.json()["id"]
 
         for _ in range(15):
-            if requests.get(f"{API_URL}/metadados/lotes/{lote_id}", timeout=5).status_code == 200:
+            if requests.get(f"{API_URL}/metadados/lotes/{lote_id}", timeout=5, headers=auth_headers("ANALISTA")).status_code == 200:
                 break
             time.sleep(1)
 
-        calc_resp = requests.post(f"{API_URL}/matriz/lotes/{lote_id}/calcular", timeout=5)
+        calc_resp = requests.post(f"{API_URL}/matriz/lotes/{lote_id}/calcular", timeout=5, headers=auth_headers("ANALISTA"))
         assert calc_resp.status_code == 202
 
         matriz = None
         for _ in range(20):
-            get_resp = requests.get(f"{API_URL}/matriz/lotes/{lote_id}", timeout=5)
+            get_resp = requests.get(f"{API_URL}/matriz/lotes/{lote_id}", timeout=5, headers=auth_headers("ANALISTA"))
             if get_resp.status_code == 200:
                 matriz = get_resp.json()
                 break

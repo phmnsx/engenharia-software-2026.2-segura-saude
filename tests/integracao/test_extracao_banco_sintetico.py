@@ -10,6 +10,8 @@ import time
 import pytest
 import requests
 
+from tests.auth_helper import auth_headers
+
 API_URL = os.getenv("API_URL", "http://localhost:8082")
 LOG_API_URL = os.getenv("LOG_API_URL", "http://localhost:8005")
 
@@ -55,7 +57,7 @@ class TestExtracaoBancoSintetico:
                 "base_legal": "Tutela da Saúde",
                 "analista_responsavel": "analista_extracao",
             },
-            timeout=10,
+            timeout=10, headers=auth_headers("ANALISTA"),
         )
         assert resp.status_code == 201
         lote = resp.json()
@@ -66,7 +68,7 @@ class TestExtracaoBancoSintetico:
         assert "prontuarios_clinicos.cid10_diagnostico" in origens
         assert "pacientes_sinteticos.cpf_ficticio" in origens
 
-        get_resp = requests.get(f"{API_URL}/metadados/lotes/{lote['id']}", timeout=5)
+        get_resp = requests.get(f"{API_URL}/metadados/lotes/{lote['id']}", timeout=5, headers=auth_headers("ANALISTA"))
         assert get_resp.status_code == 200
         assert len(get_resp.json()["metadados"]) == len(lote["metadados"])
 
@@ -82,7 +84,7 @@ class TestExtracaoBancoSintetico:
 
     def test_cq03_credenciais_invalidas_retorna_502_sem_lote_parcial(self):
         """Credenciais erradas devem abortar com HTTP 502, 0 lotes parciais e log de erro."""
-        antes = len(requests.get(f"{API_URL}/metadados/lotes?limit=500", timeout=5).json())
+        antes = len(requests.get(f"{API_URL}/metadados/lotes?limit=500", timeout=5, headers=auth_headers("ANALISTA")).json())
 
         subprocess.run(
             [
@@ -99,13 +101,13 @@ class TestExtracaoBancoSintetico:
                     "nome_lote": "Extração Credencial Invalida",
                     "base_legal": "Tutela da Saúde",
                 },
-                timeout=10,
+                timeout=10, headers=auth_headers("ANALISTA"),
             )
             assert resp.status_code == 502
             detail = resp.json()["detail"]
             assert detail["lotes_parciais"] == 0
 
-            depois = len(requests.get(f"{API_URL}/metadados/lotes?limit=500", timeout=5).json())
+            depois = len(requests.get(f"{API_URL}/metadados/lotes?limit=500", timeout=5, headers=auth_headers("ANALISTA")).json())
             assert depois == antes
         finally:
             subprocess.run(
@@ -119,7 +121,7 @@ class TestExtracaoBancoSintetico:
 
     def test_cq03_banco_hospitalar_offline_retorna_503_e_registra_erro(self):
         """Simula banco sintético hospitalar offline (CQ03) e comprova 0 lotes parciais + log de erro."""
-        antes = len(requests.get(f"{API_URL}/metadados/lotes?limit=500", timeout=5).json())
+        antes = len(requests.get(f"{API_URL}/metadados/lotes?limit=500", timeout=5, headers=auth_headers("ANALISTA")).json())
 
         subprocess.run(["docker", "compose", "stop", "hospital-db"], check=True)
         try:
@@ -129,14 +131,14 @@ class TestExtracaoBancoSintetico:
                     "nome_lote": "Extração Banco Offline",
                     "base_legal": "Tutela da Saúde",
                 },
-                timeout=15,
+                timeout=15, headers=auth_headers("ANALISTA"),
             )
             assert resp.status_code == 503
             detail = resp.json()["detail"]
             assert detail["codigo"] == "CQ03_BANCO_INDISPONIVEL"
             assert detail["lotes_parciais"] == 0
 
-            depois = len(requests.get(f"{API_URL}/metadados/lotes?limit=500", timeout=5).json())
+            depois = len(requests.get(f"{API_URL}/metadados/lotes?limit=500", timeout=5, headers=auth_headers("ANALISTA")).json())
             assert depois == antes
 
             logs = []

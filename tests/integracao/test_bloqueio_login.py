@@ -16,6 +16,8 @@ import time
 import pytest
 import requests
 
+from tests.auth_helper import auth_headers
+
 GATEWAY_URL = os.getenv("GATEWAY_URL", "http://localhost:8080")
 ANALISTA = ("analista@segurasaude.local", "Analista@123")
 DEV = ("dev@segurasaude.local", "Dev@123")
@@ -73,7 +75,7 @@ def test_bloqueio_fica_registrado_no_audit_log():
     """O evento de bloqueio chega ao Serviço de Log pelo Outbox/RabbitMQ (assíncrono)."""
     achou = False
     for _ in range(20):
-        logs = requests.get(f"{GATEWAY_URL}/logs/audit?limit=200", timeout=5).json()
+        logs = requests.get(f"{GATEWAY_URL}/logs/audit?limit=200", timeout=5, headers=auth_headers("DESENVOLVEDOR", GATEWAY_URL)).json()
         achou = any(
             l.get("action") == "LOGIN"
             and l.get("status") == "DENIED"
