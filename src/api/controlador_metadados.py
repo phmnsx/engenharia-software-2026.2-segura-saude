@@ -16,6 +16,7 @@ import httpx
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from sqlalchemy.orm import Session
 
+from api.auth_routes import ANALISTA, DESENVOLVEDOR, require_roles
 from api.schemas import (
     LoteMetadadosIn,
     LoteMetadadosOut,
@@ -33,7 +34,7 @@ router = APIRouter(prefix="/metadados", tags=["Metadados"])
 
 
 # ── POST /metadados/lotes (JSON) ────────────────────────────────────────
-@router.post("/lotes", response_model=LoteMetadadosSummaryOut, status_code=201)
+@router.post("/lotes", response_model=LoteMetadadosSummaryOut, status_code=201, dependencies=[Depends(require_roles(ANALISTA))])
 def criar_lote_json(payload: LoteMetadadosIn, db: Session = Depends(get_db)):
     """Recebe um lote de metadados via payload JSON e agenda ingestão via Outbox."""
     if not payload.base_legal or not payload.base_legal.strip():
@@ -76,7 +77,7 @@ def criar_lote_json(payload: LoteMetadadosIn, db: Session = Depends(get_db)):
 
 
 # ── POST /metadados/lotes/form (Formulário) ─────────────────────────────
-@router.post("/lotes/form", response_model=LoteMetadadosSummaryOut, status_code=201)
+@router.post("/lotes/form", response_model=LoteMetadadosSummaryOut, status_code=201, dependencies=[Depends(require_roles(ANALISTA))])
 def criar_lote_formulario(
     nome_lote: str = Form(...),
     base_legal: str = Form(...),
@@ -102,7 +103,7 @@ def criar_lote_formulario(
 
 
 # ── POST /metadados/upload (Arquivo multipart JSON ou CSV) ──────────────
-@router.post("/upload", response_model=LoteMetadadosSummaryOut, status_code=201)
+@router.post("/upload", response_model=LoteMetadadosSummaryOut, status_code=201, dependencies=[Depends(require_roles(ANALISTA))])
 async def upload_lote_arquivo(
     arquivo: UploadFile = File(...),
     nome_lote: Annotated[Optional[str], Form()] = None,
@@ -142,7 +143,7 @@ async def upload_lote_arquivo(
 
 
 # ── GET /metadados/lotes ────────────────────────────────────────────────
-@router.get("/lotes", response_model=list[LoteMetadadosSummaryOut])
+@router.get("/lotes", response_model=list[LoteMetadadosSummaryOut], dependencies=[Depends(require_roles(ANALISTA, DESENVOLVEDOR))])
 async def listar_lotes(limit: int = Query(50, ge=1, le=500)):
     """Repassa a consulta para o serviço dono dos dados."""
     async with httpx.AsyncClient(timeout=5.0) as client:
@@ -156,7 +157,7 @@ async def listar_lotes(limit: int = Query(50, ge=1, le=500)):
 
 
 # ── GET /metadados/lotes/{lote_id} ──────────────────────────────────────
-@router.get("/lotes/{lote_id}", response_model=LoteMetadadosOut)
+@router.get("/lotes/{lote_id}", response_model=LoteMetadadosOut, dependencies=[Depends(require_roles(ANALISTA, DESENVOLVEDOR))])
 async def obter_lote(lote_id: UUID):
     async with httpx.AsyncClient(timeout=5.0) as client:
         try:

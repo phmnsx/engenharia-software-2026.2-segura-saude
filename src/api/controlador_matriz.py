@@ -17,6 +17,7 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
+from api.auth_routes import ANALISTA, DESENVOLVEDOR, require_roles
 from api.schemas import MatrizDeRiscoOut
 from common.outbox.db import get_db
 from common.rabbitmqconfig.publisher import RabbitMQPublisher
@@ -75,7 +76,7 @@ async def _lote_confirmado_sem_metadados(lote_id: UUID) -> bool:
 
 
 # ── POST /matriz/lotes/{lote_id}/calcular (assíncrono via Outbox/RabbitMQ) ─
-@router.post("/lotes/{lote_id}/calcular", status_code=202)
+@router.post("/lotes/{lote_id}/calcular", status_code=202, dependencies=[Depends(require_roles(ANALISTA))])
 async def calcular_matriz_risco(lote_id: UUID, db: Session = Depends(get_db)):
     """
     Solicita o cálculo assíncrono da Matriz de Risco gravando a tarefa no Outbox
@@ -112,7 +113,7 @@ async def calcular_matriz_risco(lote_id: UUID, db: Session = Depends(get_db)):
 
 
 # ── GET /matriz/lotes/{lote_id} (somente leitura via HTTP) ─────────────
-@router.get("/lotes/{lote_id}", response_model=MatrizDeRiscoOut)
+@router.get("/lotes/{lote_id}", response_model=MatrizDeRiscoOut, dependencies=[Depends(require_roles(ANALISTA, DESENVOLVEDOR))])
 def obter_matriz_risco(lote_id: UUID):
     """
     Retorna a Matriz de Risco mais recente calculada para o lote informado.
