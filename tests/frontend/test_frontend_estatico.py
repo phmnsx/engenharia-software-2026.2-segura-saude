@@ -4,7 +4,7 @@ from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parents[2]
 PUBLIC = RAIZ / "src" / "frontend" / "public"
-PAGINAS = ["index", "dashboard", "lote", "formulario", "upload", "audit-log"]
+PAGINAS = ["index", "dashboard", "lote", "formulario", "upload", "extracao", "audit-log"]
 
 
 class Coletor(HTMLParser):
@@ -112,3 +112,26 @@ def test_registro_audit_log_exige_motivo_e_e_do_desenvolvedor():
     api = (PUBLIC / "js" / "api.js").read_text(encoding="utf-8")
     assert re.search(r'request\("/logs/audit",\s*\{\s*method:\s*"POST"', api)
     assert "/logs/system" in api
+
+
+def test_extracao_exige_base_legal_e_e_do_analista():
+    base = [a for t, a in carregar("extracao") if a.get("id") == "base_legal"]
+    assert base and "required" in base[0], "extracao: base_legal deve ser obrigatoria (RN01)"
+    js = (PUBLIC / "js" / "extracao.js").read_text(encoding="utf-8")
+    assert "RN01" in js and "exigirPerfil([PERFIS.ANALISTA])" in js
+    api = (PUBLIC / "js" / "api.js").read_text(encoding="utf-8")
+    assert "/extracao/banco-sintetico" in api
+    menu = (PUBLIC / "js" / "ui.js").read_text(encoding="utf-8")
+    linha = next(l for l in menu.splitlines() if 'chave: "extracao"' in l)
+    assert "DESENVOLVEDOR" not in linha, "menu extracao nao pode aparecer ao desenvolvedor"
+
+
+def test_extracao_nao_pede_credenciais_do_banco():
+    ids = {a.get("id") for _, a in carregar("extracao")}
+    assert not ids & {"db_url", "senha", "password", "host"}
+    assert "db_url" not in (PUBLIC / "js" / "extracao.js").read_text(encoding="utf-8")
+
+
+def test_erro_cq03_mostra_mensagem_na_tela():
+    api = (PUBLIC / "js" / "api.js").read_text(encoding="utf-8")
+    assert "detail.mensagem" in api
