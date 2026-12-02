@@ -8,11 +8,12 @@ from datetime import datetime, timezone
 import json
 import logging
 import os
-from typing import Optional
+from pathlib import Path
+from typing import Annotated, Optional
 from uuid import UUID, uuid4
 
 import httpx
-from fastapi import APIRouter, Depends, Form, HTTPException, Query
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from sqlalchemy.orm import Session
 
 from api.schemas import (
@@ -20,11 +21,13 @@ from api.schemas import (
     LoteMetadadosOut,
     LoteMetadadosSummaryOut,
 )
+from api.upload_parser import MAX_LINHAS_LOTE, parse_arquivo_metadados
 from common.outbox.db import get_db
 from common.outbox.models.outbox import OutboxMessage
 
 logger = logging.getLogger(__name__)
 MATRIZ_SERVICE_URL = os.getenv("MATRIZ_SERVICE_URL", "http://matriz-service:8000")
+MAX_UPLOAD_BYTES = 5 * 1024 * 1024
 
 router = APIRouter(prefix="/metadados", tags=["Metadados"])
 
@@ -35,6 +38,11 @@ def criar_lote_json(payload: LoteMetadadosIn, db: Session = Depends(get_db)):
     """Recebe um lote de metadados via payload JSON e agenda ingestão via Outbox."""
     if not payload.base_legal or not payload.base_legal.strip():
         raise HTTPException(status_code=400, detail="Base legal é obrigatória (RN01).")
+    if len(payload.metadados) > MAX_LINHAS_LOTE:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Lote excede o limite de {MAX_LINHAS_LOTE} linhas (CQ06).",
+        )
 
     lote_id = str(uuid4())
     data_criacao = datetime.now(timezone.utc)
@@ -89,6 +97,46 @@ def criar_lote_formulario(
         base_legal=base_legal,
         analista_responsavel=analista_responsavel,
         metadados=metadados_list,
+    )
+    return criar_lote_json(payload, db)
+
+
+# ── POST /metadados/upload (Arquivo multipart JSON ou CSV) ──────────────
+@router.post("/upload", response_model=LoteMetadadosSummaryOut, status_code=201)
+async def upload_lote_arquivo(
+    arquivo: UploadFile = File(...),
+    nome_lote: Annotated[Optional[str], Form()] = None,
+    base_legal: Annotated[Optional[str], Form()] = None,
+    analista_responsavel: Annotated[Optional[str], Form()] = None,
+    db: Session = Depends(get_db),
+):
+    """Recebe arquivo multipart (.json ou .csv), valida RN01 e agenda ingestão via Outbox."""
+    conteudo = await arquivo.read(MAX_UPLOAD_BYTES + 1)
+    if len(conteudo) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail="Arquivo acima do limite de 5 MB.")
+    dados_arquivo = parse_arquivo_metadados(
+        filename=arquivo.filename or "",
+        content_type=arquivo.content_type,
+        raw_bytes=conteudo,
+    )
+
+    base_legal_final = base_legal if base_legal is not None else dados_arquivo.get("base_legal")
+    if not base_legal_final or not str(base_legal_final).strip():
+        raise HTTPException(status_code=400, detail="Base legal é obrigatória (RN01).")
+
+    nome_padrao = Path(arquivo.filename or "lote_upload").stem or "lote_upload"
+    nome_lote_final = (nome_lote or dados_arquivo.get("nome_lote") or nome_padrao).strip() or nome_padrao
+    analista_final = (
+        analista_responsavel
+        if analista_responsavel is not None
+        else dados_arquivo.get("analista_responsavel")
+    )
+
+    payload = LoteMetadadosIn(
+        nome_lote=nome_lote_final,
+        base_legal=str(base_legal_final).strip(),
+        analista_responsavel=analista_final,
+        metadados=dados_arquivo["metadados"],
     )
     return criar_lote_json(payload, db)
 
