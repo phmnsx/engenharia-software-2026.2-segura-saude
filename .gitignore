@@ -218,3 +218,6 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Backups locais dos bancos (contém dados sensíveis - nunca versionar)
+backups/
