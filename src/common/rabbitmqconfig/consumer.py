@@ -38,33 +38,33 @@ class RabbitMQConsumer:
         fila: str = "default",
     ):
         """
-        Gerencia o ciclo de vida da mensagem (ACK/NACK), enviando erros permanentes
-        ou falhas recorrentes para a DLQ sem loop infinito.
+        Gerencia manualmente o ciclo de vida da mensagem (ACK/NACK), enviando
+        erros permanentes ou falhas recorrentes para a DLQ sem loop infinito.
         """
-        async with message.process(requeue=False, ignore_processed=True):
-            try:
-                payload = json.loads(message.body.decode())
-                logger.info(f"[RabbitMQ] Mensagem recebida: {payload}")
+        try:
+            payload = json.loads(message.body.decode())
+            logger.info(f"[RabbitMQ] Mensagem recebida: {payload}")
 
-                await callback(payload)
+            await callback(payload)
 
-                logger.info("[RabbitMQ] Mensagem processada com sucesso (ACK enviado).")
-            except PERMANENT_ERRORS as e:
-                logger.error(
-                    f"[RabbitMQ] Erro permanente de payload ({type(e).__name__}: {e}). "
-                    f"Enviando para '{fila}.dlq' (NACK requeue=False)."
-                )
+            await message.ack()
+            logger.info("[RabbitMQ] Mensagem processada com sucesso (ACK manual enviado).")
+        except PERMANENT_ERRORS as e:
+            logger.error(
+                f"[RabbitMQ] Erro permanente de payload ({type(e).__name__}: {e}). "
+                f"Enviando para '{fila}.dlq' (NACK requeue=False)."
+            )
+            await self._enviar_para_dlq(message, fila)
+            await message.nack(requeue=False)
+        except Exception as e:
+            should_requeue = not bool(getattr(message, "redelivered", False))
+            logger.error(
+                f"[RabbitMQ] Erro ao processar a mensagem: {e}. "
+                f"NACK requeue={should_requeue}."
+            )
+            if not should_requeue:
                 await self._enviar_para_dlq(message, fila)
-                await message.nack(requeue=False)
-            except Exception as e:
-                should_requeue = not bool(getattr(message, "redelivered", False))
-                logger.error(
-                    f"[RabbitMQ] Erro ao processar a mensagem: {e}. "
-                    f"NACK requeue={should_requeue}."
-                )
-                if not should_requeue:
-                    await self._enviar_para_dlq(message, fila)
-                await message.nack(requeue=should_requeue)
+            await message.nack(requeue=should_requeue)
 
     async def _iniciar_consumo(self, callback, fila: str):
         while True:
