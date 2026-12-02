@@ -9,6 +9,7 @@ from fastapi import FastAPI, HTTPException, Query
 from pydantic import BaseModel
 
 from app.db import get_connection
+from app.models import LoteMetadados, MatrizDeRisco
 from app.servico_extracao import ExtracaoErro, executar_extracao_banco_sintetico
 from app.servico_matriz import calcular_e_salvar
 from app.servico_metadados import (
@@ -90,7 +91,7 @@ async def health():
     return {"status": "ok"}
 
 
-@app.get("/matriz/lotes/{lote_id}")
+@app.get("/matriz/lotes/{lote_id}", response_model=MatrizDeRisco)
 def obter_matriz_risco(lote_id: UUID):
     with get_connection() as conn, conn.cursor() as cur:
         cur.execute("SELECT id FROM lotes_metadados WHERE id = %s;", (lote_id,))
@@ -114,9 +115,7 @@ def obter_matriz_risco(lote_id: UUID):
                 detail="Matriz de risco ainda não calculada para este lote.",
             )
 
-        if isinstance(matriz.get("detalhes"), str):
-            matriz["detalhes"] = json.loads(matriz["detalhes"])
-        return matriz
+        return MatrizDeRisco(**matriz)
 
 
 @app.get("/metadados/lotes")
@@ -124,7 +123,7 @@ def listar_lotes(limit: int = Query(50, ge=1, le=500)):
     return listar_lotes_service(limit=limit)
 
 
-@app.get("/metadados/lotes/{lote_id}")
+@app.get("/metadados/lotes/{lote_id}", response_model=LoteMetadados)
 def obter_lote(lote_id: UUID):
     lote = obter_lote_service(lote_id=lote_id)
     if not lote:

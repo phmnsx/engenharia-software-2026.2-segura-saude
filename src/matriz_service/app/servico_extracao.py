@@ -14,6 +14,7 @@ import psycopg
 from psycopg.rows import dict_row
 
 from app.db import get_connection
+from app.models import LoteMetadados, Metadados
 from app.motor_risco import classificar_sensibilidade
 from common.outbox.db import SessionLocal
 from common.outbox.log.logging import send_system_log
@@ -187,13 +188,14 @@ class ConectorBancoHospitalar:
         return colunas, atores_por_tabela
 
 
-def converter_coluna_para_metadado(
+def _construir_metadado_coluna(
     coluna: dict[str, Any],
     base_legal_lote: str,
     atores_tabela: Optional[list[str]] = None,
     crm_padrao: str = "CRM-HOSPITAL-EXT",
-) -> dict[str, Any]:
-    """Converte um registro de information_schema.columns em entidade Metadados."""
+    id_lote: Optional[str] = None,
+) -> Metadados:
+    """Constrói e valida a entidade Metadados a partir de information_schema.columns."""
     tabela = coluna["table_name"]
     nome_col = coluna["column_name"]
     tipo_sql = coluna.get("data_type") or "unknown"
@@ -220,17 +222,32 @@ def converter_coluna_para_metadado(
     if not isinstance(atores, list):
         atores = list(atores_tabela or [])
 
-    return {
-        "id": str(uuid4()),
-        "origem": f"{tabela}.{nome_col}",
-        "temporalidade": str(dica.get("temporalidade") or temp_padrao),
-        "crm_responsavel": str(dica.get("crm_responsavel") or crm_padrao),
-        "tipo_dado": str(dica.get("tipo_dado") or f"{nome_col} ({tipo_sql})"),
-        "categoria": str(dica.get("categoria") or categoria_padrao),
-        "base_legal": str(dica.get("base_legal") or base_legal_lote),
-        "criptografado": bool(dica.get("criptografado", False)),
-        "atores_com_acesso": [str(a) for a in atores if str(a).strip()],
-    }
+    return Metadados(
+        id_lote=id_lote,
+        origem=f"{tabela}.{nome_col}",
+        temporalidade=str(dica.get("temporalidade") or temp_padrao),
+        crm_responsavel=str(dica.get("crm_responsavel") or crm_padrao),
+        tipo_dado=str(dica.get("tipo_dado") or f"{nome_col} ({tipo_sql})"),
+        categoria=str(dica.get("categoria") or categoria_padrao),
+        base_legal=str(dica.get("base_legal") or base_legal_lote),
+        criptografado=bool(dica.get("criptografado", False)),
+        atores_com_acesso=[str(a) for a in atores if str(a).strip()],
+    )
+
+
+def converter_coluna_para_metadado(
+    coluna: dict[str, Any],
+    base_legal_lote: str,
+    atores_tabela: Optional[list[str]] = None,
+    crm_padrao: str = "CRM-HOSPITAL-EXT",
+) -> dict[str, Any]:
+    """Converte um registro de information_schema.columns em dicionário validado de Metadados."""
+    return _construir_metadado_coluna(
+        coluna=coluna,
+        base_legal_lote=base_legal_lote,
+        atores_tabela=atores_tabela,
+        crm_padrao=crm_padrao,
+    ).model_dump()
 
 
 def executar_extracao_banco_sintetico(
@@ -275,16 +292,24 @@ def executar_extracao_banco_sintetico(
         )
         raise exc
 
-    metadados_convertidos = [
-        converter_coluna_para_metadado(
+    lote_id = str(uuid4())
+    metadados_objetos = [
+        _construir_metadado_coluna(
             col,
             base_legal_lote=base_legal_limpa,
             atores_tabela=atores_por_tabela.get(col["table_name"], []),
+            id_lote=lote_id,
         )
         for col in colunas
     ]
+    lote = LoteMetadados(
+        id=lote_id,
+        nome_lote=nome_lote_final,
+        base_legal=base_legal_limpa,
+        analista_responsavel=analista_responsavel,
+        metadados=metadados_objetos,
+    )
 
-    lote_id = str(uuid4())
     with get_connection() as conn, conn.cursor() as cur:
         try:
             cur.execute(
@@ -293,30 +318,32 @@ def executar_extracao_banco_sintetico(
                 VALUES (%s, %s, %s, %s)
                 RETURNING id, nome_lote, base_legal, analista_responsavel, data_criacao;
                 """,
-                (lote_id, nome_lote_final, base_legal_limpa, analista_responsavel),
+                (lote.id, lote.nome_lote, lote.base_legal, lote.analista_responsavel),
             )
             lote_row = dict(cur.fetchone())
 
-            for m in metadados_convertidos:
-                cur.execute(
-                    """
-                    INSERT INTO metadados
-                        (id, id_lote, origem, temporalidade, crm_responsavel, tipo_dado, categoria, base_legal, criptografado, atores_com_acesso)
-                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb);
-                    """,
+            cur.executemany(
+                """
+                INSERT INTO metadados
+                    (id, id_lote, origem, temporalidade, crm_responsavel, tipo_dado, categoria, base_legal, criptografado, atores_com_acesso)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb);
+                """,
+                [
                     (
-                        m["id"],
-                        lote_id,
-                        m["origem"],
-                        m["temporalidade"],
-                        m["crm_responsavel"],
-                        m["tipo_dado"],
-                        m["categoria"],
-                        m["base_legal"],
-                        m["criptografado"],
-                        json.dumps(m["atores_com_acesso"]),
-                    ),
-                )
+                        m.id,
+                        lote.id,
+                        m.origem,
+                        m.temporalidade,
+                        m.crm_responsavel,
+                        m.tipo_dado,
+                        m.categoria,
+                        m.base_legal,
+                        m.criptografado,
+                        json.dumps(m.atores_com_acesso),
+                    )
+                    for m in lote.metadados
+                ],
+            )
 
             conn.commit()
         except Exception as exc:
@@ -336,14 +363,14 @@ def executar_extracao_banco_sintetico(
             db=db,
             service_name="matriz-service",
             level="INFO",
-            message=f"Extração do banco sintético concluída: lote '{nome_lote_final}' ({len(metadados_convertidos)} metadado(s)).",
-            context={"lote_id": lote_id, "total_metadados": len(metadados_convertidos), "schema": schema_name},
+            message=f"Extração do banco sintético concluída: lote '{lote.nome_lote}' ({len(lote.metadados)} metadado(s)).",
+            context={"lote_id": lote.id, "total_metadados": len(lote.metadados), "schema": schema_name},
         )
         msg_matriz = OutboxMessage(
             id=str(uuid4()),
             queue_name="matriz_calculo_queue",
             payload={
-                "id_lote": lote_id,
+                "id_lote": lote.id,
                 "id_matriz": str(uuid4()),
                 "status": "PENDENTE",
             },
@@ -351,8 +378,16 @@ def executar_extracao_banco_sintetico(
         db.add(msg_matriz)
         db.commit()
 
-    for m in metadados_convertidos:
-        m["id_lote"] = lote_id
-    lote_row["metadados"] = metadados_convertidos
-    lote_row["total_metadados"] = len(metadados_convertidos)
-    return lote_row
+    data_criacao = lote_row["data_criacao"]
+    if isinstance(data_criacao, str):
+        data_criacao = datetime.fromisoformat(data_criacao)
+
+    lote_final = lote.model_copy(
+        update={
+            "id": str(lote_row["id"]),
+            "data_criacao": data_criacao,
+        }
+    )
+    resultado = lote_final.model_dump()
+    resultado["total_metadados"] = len(lote_final.metadados)
+    return resultado

@@ -3,11 +3,13 @@ Serviço de cálculo e persistência da Matriz de Risco (RF001, DT03).
 Pode ser acionado tanto de forma assíncrona via RabbitMQ quanto diretamente.
 """
 
+from datetime import datetime
 import json
 from typing import Optional
 from uuid import uuid4
 
 from app.db import get_connection
+from app.models import MatrizDeRisco, NivelRisco
 from app.motor_risco import calcular_matriz_lote
 from common.outbox.db import SessionLocal
 from common.outbox.log.logging import send_system_log
@@ -38,8 +40,14 @@ def _executar_calculo_com_cursor(
         metadados_processados.append(m_dict)
 
     nivel_risco, recomendacao, detalhes = calcular_matriz_lote(metadados_processados)
+    matriz = MatrizDeRisco(
+        id=matriz_id or str(uuid4()),
+        id_lote=lote_id,
+        nivel_risco=NivelRisco(nivel_risco),
+        recomendacao_acao=recomendacao,
+        detalhes=detalhes,
+    )
 
-    matriz_id_final = matriz_id or str(uuid4())
     cur.execute(
         """
         INSERT INTO matrizes_risco (id, event_id, id_lote, nivel_risco, recomendacao_acao, detalhes)
@@ -47,16 +55,26 @@ def _executar_calculo_com_cursor(
         RETURNING id, id_lote, nivel_risco, recomendacao_acao, detalhes, data_hora;
         """,
         (
-            matriz_id_final,
+            matriz.id,
             str(event_id) if event_id else None,
-            lote_id,
-            nivel_risco,
-            recomendacao,
-            json.dumps(detalhes),
+            matriz.id_lote,
+            int(matriz.nivel_risco),
+            matriz.recomendacao_acao,
+            json.dumps(matriz.detalhes or []),
         ),
     )
     matriz_row = cur.fetchone()
-    return lote, matriz_row, len(metadados_processados)
+    data_hora = matriz_row["data_hora"]
+    if isinstance(data_hora, str):
+        data_hora = datetime.fromisoformat(data_hora)
+
+    matriz_final = matriz.model_copy(
+        update={
+            "id": str(matriz_row["id"]),
+            "data_hora": data_hora,
+        }
+    )
+    return lote, matriz_final, len(metadados_processados)
 
 
 def calcular_e_salvar(
@@ -72,36 +90,33 @@ def calcular_e_salvar(
     Retorna o dicionário da matriz calculada ou None se o lote não existir.
     """
     if cursor is not None:
-        lote, matriz_row, total_metadados = _executar_calculo_com_cursor(
+        lote, matriz_persistida, total_metadados = _executar_calculo_com_cursor(
             cursor, lote_id, matriz_id=matriz_id, event_id=event_id
         )
         if not lote:
             return None
     else:
         with get_connection() as conn, conn.cursor() as cur:
-            lote, matriz_row, total_metadados = _executar_calculo_com_cursor(
+            lote, matriz_persistida, total_metadados = _executar_calculo_com_cursor(
                 cur, lote_id, matriz_id=matriz_id, event_id=event_id
             )
             if not lote:
                 return None
             conn.commit()
 
-    if isinstance(matriz_row.get("detalhes"), str):
-        matriz_row["detalhes"] = json.loads(matriz_row["detalhes"])
-
     with SessionLocal() as db:
         send_system_log(
             db=db,
             service_name="matriz-service",
             level="INFO",
-            message=f"Matriz de risco calculada para o lote '{lote['nome_lote']}' (Nível: {matriz_row['nivel_risco']}).",
+            message=f"Matriz de risco calculada para o lote '{lote['nome_lote']}' (Nível: {int(matriz_persistida.nivel_risco)}).",
             context={
                 "lote_id": str(lote_id),
-                "matriz_id": str(matriz_row["id"]),
-                "nivel_risco": int(matriz_row["nivel_risco"]),
-                "recomendacao_acao": matriz_row["recomendacao_acao"],
+                "matriz_id": matriz_persistida.id,
+                "nivel_risco": int(matriz_persistida.nivel_risco),
+                "recomendacao_acao": matriz_persistida.recomendacao_acao,
                 "total_metadados": total_metadados,
             },
         )
 
-    return matriz_row
+    return matriz_persistida.model_dump()
