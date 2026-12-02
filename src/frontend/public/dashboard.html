@@ -23,6 +23,17 @@
     </section>
     <section class="card" aria-labelledby="t-lotes">
       <h2 id="t-lotes">Lotes</h2>
+      <div class="filtros" id="filtros-dashboard" aria-label="Filtros de lotes">
+        <label for="filtro-risco">Nível de risco</label>
+        <select id="filtro-risco" name="filtro-risco">
+          <option value="">Todos</option>
+          <option value="3">Crítico</option>
+          <option value="2">Alto</option>
+          <option value="1">Médio</option>
+          <option value="0">Baixo</option>
+        </select>
+        <button class="btn secundario" type="button" id="btn-limpar-filtros">Limpar filtros</button>
+      </div>
       <div class="tabela-wrap" id="lotes"></div>
     </section>
   </main>
