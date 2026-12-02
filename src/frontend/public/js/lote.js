@@ -22,11 +22,16 @@ async function iniciar(sessao) {
     renderResumo(lote);
     renderRisco(matriz);
 
-    const nivelPadrao = matriz?.nivel_risco || "";
-    metadadosCarregados = (lote.metadados || []).map((m) => ({
-      ...m,
-      nivel_risco: m.nivel_risco || nivelPadrao,
-    }));
+    const riscosPorId = mapearRiscosDetalhes(matriz?.detalhes);
+    const detalhesLista = Array.isArray(matriz?.detalhes) ? matriz.detalhes : [];
+
+    metadadosCarregados = (lote.metadados || []).map((m, idx) => {
+      const riscoDetalhe = riscosPorId.get(m.id) ?? detalhesLista[idx]?.nivel_risco ?? null;
+      return {
+        ...m,
+        nivel_risco: m.nivel_risco ?? riscoDetalhe,
+      };
+    });
 
     renderContadoresRisco(metadadosCarregados);
     popularFiltroCategorias(metadadosCarregados);
@@ -34,6 +39,19 @@ async function iniciar(sessao) {
   } catch (e) {
     mostrarAlerta(alerta, "erro", e.status === 404 ? "Lote não encontrado." : e.message);
   }
+}
+
+function mapearRiscosDetalhes(detalhes) {
+  const mapa = new Map();
+  if (!Array.isArray(detalhes)) return mapa;
+  for (const d of detalhes) {
+    const chave = d.metadado_id ?? d.id;
+    const nivel = d.nivel_risco ?? d.risco ?? null;
+    if (chave != null && nivel !== null) {
+      mapa.set(chave, Number(nivel));
+    }
+  }
+  return mapa;
 }
 
 function configurarFiltros() {
@@ -61,11 +79,12 @@ function popularFiltroCategorias(lista) {
 }
 
 function aplicarFiltros() {
-  const risco = document.getElementById("filtro-risco").value;
+  const riscoVal = document.getElementById("filtro-risco").value;
+  const risco = riscoVal === "" ? null : Number(riscoVal);
   const categoria = document.getElementById("filtro-categoria").value;
 
   const filtrados = metadadosCarregados.filter((m) => {
-    const okRisco = !risco || m.nivel_risco === risco;
+    const okRisco = risco === null || m.nivel_risco === risco;
     const okCat = !categoria || m.categoria === categoria;
     return okRisco && okCat;
   });
@@ -100,7 +119,7 @@ function renderContadoresRisco(lista) {
   for (const n of NIVEIS) {
     const qtd = lista.filter((m) => m.nivel_risco === n.valor).length;
     grade.append(
-      el("div", { class: `celula ${n.chave}`, role: "listitem", "data-nivel": n.valor },
+      el("div", { class: `celula ${n.chave}`, role: "listitem", "data-nivel": String(n.valor) },
         el("div", { class: "n" }, String(qtd)),
         el("div", {}, n.rotulo),
       ),
@@ -126,7 +145,7 @@ function renderMetadados(lista) {
         el("td", {}, naoInformado(m.tipo_dado)),
         el("td", {}, naoInformado(m.categoria)),
         el("td", {}, naoInformado(m.base_legal)),
-        el("td", {}, m.nivel_risco ? badgeNivel(m.nivel_risco) : naoInformado(null)),
+        el("td", {}, m.nivel_risco !== null ? badgeNivel(m.nivel_risco) : naoInformado(null)),
         el("td", {}, m.criptografado ? "Sim" : el("span", { class: "nao-informado" }, "Não")),
         el("td", {}, m.atores_com_acesso.length ? m.atores_com_acesso.join(", ") : naoInformado(null)),
       ),

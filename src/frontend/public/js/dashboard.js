@@ -20,24 +20,14 @@ async function iniciar(sessao) {
     const matrizesPorLote = await carregarMatrizes(lotes.slice(0, 10));
     lotesEnriquecidos = lotes.map((l) => ({
       ...l,
-      nivel_risco: matrizesPorLote.get(l.id)?.nivel_risco || "",
-      categorias: extrairCategorias(l),
+      nivel_risco: matrizesPorLote.get(l.id)?.nivel_risco ?? null,
     }));
-    popularFiltroCategorias(lotesEnriquecidos);
     aplicarFiltros();
   } catch (e) {
     mostrarAlerta(alerta, "erro", e.message);
     preencherTabela([]);
     renderMatriz([]);
   }
-}
-
-function extrairCategorias(lote) {
-  if (Array.isArray(lote.categorias)) return lote.categorias.filter(Boolean);
-  if (Array.isArray(lote.metadados)) {
-    return [...new Set(lote.metadados.map((m) => m.categoria).filter(Boolean))];
-  }
-  return lote.categoria ? [lote.categoria] : [];
 }
 
 async function carregarMatrizes(lotes) {
@@ -53,40 +43,23 @@ async function carregarMatrizes(lotes) {
 
 function configurarFiltros() {
   const selRisco = document.getElementById("filtro-risco");
-  const selCat = document.getElementById("filtro-categoria");
   const btnLimpar = document.getElementById("btn-limpar-filtros");
 
   selRisco.addEventListener("change", aplicarFiltros);
-  selCat.addEventListener("change", aplicarFiltros);
   btnLimpar.addEventListener("click", () => {
     selRisco.value = "";
-    selCat.value = "";
     aplicarFiltros();
   });
 }
 
-function popularFiltroCategorias(lotes) {
-  const selCat = document.getElementById("filtro-categoria");
-  const categorias = [...new Set(lotes.flatMap((l) => l.categorias))].sort();
-  limpar(selCat);
-  selCat.append(el("option", { value: "" }, "Todas"));
-  for (const cat of categorias) {
-    selCat.append(el("option", { value: cat }, cat));
-  }
-}
-
 function aplicarFiltros() {
-  const risco = document.getElementById("filtro-risco").value;
-  const categoria = document.getElementById("filtro-categoria").value;
+  const riscoVal = document.getElementById("filtro-risco").value;
+  const risco = riscoVal === "" ? null : Number(riscoVal);
 
-  const filtrados = lotesEnriquecidos.filter((l) => {
-    const okRisco = !risco || l.nivel_risco === risco;
-    const okCat = !categoria || l.categorias.includes(categoria);
-    return okRisco && okCat;
-  });
+  const filtrados = lotesEnriquecidos.filter((l) => risco === null || l.nivel_risco === risco);
 
   preencherTabela(filtrados);
-  renderMatriz(filtrados.filter((l) => l.nivel_risco));
+  renderMatriz(filtrados.filter((l) => l.nivel_risco !== null));
 }
 
 function preencherKpis(lotes) {
@@ -109,7 +82,7 @@ function preencherTabela(lotes) {
         el("td", {}, el("a", { href: `lote.html?id=${encodeURIComponent(l.id)}` }, l.nome_lote)),
         el("td", {}, l.base_legal),
         el("td", {}, l.analista_responsavel || "—"),
-        el("td", {}, l.nivel_risco ? badgeNivel(l.nivel_risco) : "—"),
+        el("td", {}, l.nivel_risco !== null ? badgeNivel(l.nivel_risco) : "—"),
         el("td", {}, String(l.total_metadados)),
         el("td", {}, formatarData(l.data_criacao)),
       ),

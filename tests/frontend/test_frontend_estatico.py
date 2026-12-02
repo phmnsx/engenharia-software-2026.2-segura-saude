@@ -105,24 +105,25 @@ def test_registro_audit_log_exige_motivo_e_e_do_desenvolvedor():
     assert re.search(r'request\("/logs/audit",\s*\{\s*method:\s*"POST"', api)
     assert "/logs/system" in api
 
+
 def test_filtros_avancados_presentes_no_dashboard_e_lote():
     for pagina in ("dashboard", "lote"):
         tags = carregar(pagina)
         ids = {a.get("id") for _, a in tags if a.get("id")}
-        assert {"filtro-risco", "filtro-categoria", "btn-limpar-filtros"} <= ids, pagina
+        assert {"filtro-risco", "btn-limpar-filtros"} <= ids, pagina
         opcoes = {a.get("value") for t, a in tags if t == "option"}
-        assert {"CRITICO", "ALTO", "MEDIO", "BAIXO"} <= opcoes, f"{pagina}: faltam niveis de risco no seletor"
+        assert {"0", "1", "2", "3"} <= opcoes, f"{pagina}: faltam niveis de risco numericos (0 a 3)"
 
     ids_lote = {a.get("id") for _, a in carregar("lote") if a.get("id")}
-    assert "contadores-risco" in ids_lote, "lote.html deve exibir cards de contadores por nivel de risco"
+    assert {"filtro-categoria", "contadores-risco"} <= ids_lote, "lote.html deve ter filtro de categoria e contadores"
 
 
 def test_filtros_em_tempo_real_sem_reload_e_contadores():
     for js_nome in ("dashboard.js", "lote.js"):
         texto = (PUBLIC / "js" / js_nome).read_text(encoding="utf-8")
         assert 'addEventListener("change"' in texto, f"{js_nome} deve filtrar em tempo real no evento change"
-        assert "aplicarFiltros" in texto, js_nome
+        assert "aplicarFiltros" in texto and "Number(" in texto, js_nome
         assert "location.reload" not in texto, f"{js_nome} nao pode recarregar a pagina ao filtrar (CQ06)"
 
     lote_js = (PUBLIC / "js" / "lote.js").read_text(encoding="utf-8")
-    assert "renderContadoresRisco" in lote_js and "NIVEIS" in lote_js
+    assert "renderContadoresRisco" in lote_js and "matriz?.detalhes" in lote_js
