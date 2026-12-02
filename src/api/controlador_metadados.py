@@ -21,12 +21,13 @@ from api.schemas import (
     LoteMetadadosOut,
     LoteMetadadosSummaryOut,
 )
-from api.upload_parser import parse_arquivo_metadados
+from api.upload_parser import MAX_LINHAS_LOTE, parse_arquivo_metadados
 from common.outbox.db import get_db
 from common.outbox.models.outbox import OutboxMessage
 
 logger = logging.getLogger(__name__)
 MATRIZ_SERVICE_URL = os.getenv("MATRIZ_SERVICE_URL", "http://matriz-service:8000")
+MAX_UPLOAD_BYTES = 5 * 1024 * 1024
 
 router = APIRouter(prefix="/metadados", tags=["Metadados"])
 
@@ -37,6 +38,11 @@ def criar_lote_json(payload: LoteMetadadosIn, db: Session = Depends(get_db)):
     """Recebe um lote de metadados via payload JSON e agenda ingestão via Outbox."""
     if not payload.base_legal or not payload.base_legal.strip():
         raise HTTPException(status_code=400, detail="Base legal é obrigatória (RN01).")
+    if len(payload.metadados) > MAX_LINHAS_LOTE:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Lote excede o limite de {MAX_LINHAS_LOTE} linhas (CQ06).",
+        )
 
     lote_id = str(uuid4())
     data_criacao = datetime.now(timezone.utc)
@@ -105,7 +111,9 @@ async def upload_lote_arquivo(
     db: Session = Depends(get_db),
 ):
     """Recebe arquivo multipart (.json ou .csv), valida RN01 e agenda ingestão via Outbox."""
-    conteudo = await arquivo.read()
+    conteudo = await arquivo.read(MAX_UPLOAD_BYTES + 1)
+    if len(conteudo) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail="Arquivo acima do limite de 5 MB.")
     dados_arquivo = parse_arquivo_metadados(
         filename=arquivo.filename or "",
         content_type=arquivo.content_type,

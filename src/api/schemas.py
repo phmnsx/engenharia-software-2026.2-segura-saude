@@ -108,4 +108,3 @@ class ExtracaoBancoIn(BaseModel):
     nome_lote: Optional[str] = None
     analista_responsavel: Optional[str] = None
     schema_name: str = "public"
-    db_url: Optional[str] = None

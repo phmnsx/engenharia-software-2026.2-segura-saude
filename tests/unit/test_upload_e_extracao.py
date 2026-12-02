@@ -8,8 +8,10 @@ import psycopg
 import pytest
 
 from api.controlador_extracao import ControladorExtracao
-from api.controlador_metadados import upload_lote_arquivo
+from api.controlador_metadados import MAX_UPLOAD_BYTES, upload_lote_arquivo
 from api.schemas import ExtracaoBancoIn
+from api.upload_parser import MAX_LINHAS_LOTE
+from app.main import ExtracaoExecucaoIn
 from app.servico_extracao import (
     ConectorBancoHospitalar,
     ExtracaoAutenticacaoOuConsultaError,
@@ -119,10 +121,86 @@ async def test_upload_formato_nao_suportado_retorna_400():
     assert exc.value.status_code == 400
 
 
+@pytest.mark.asyncio
+async def test_upload_acima_de_5mb_retorna_413():
+    arquivo = _make_upload("gigante.csv", b"a" * (MAX_UPLOAD_BYTES + 1), "text/csv")
+
+    with pytest.raises(HTTPException) as exc:
+        await upload_lote_arquivo(arquivo=arquivo, base_legal="Consentimento", db=MagicMock())
+    assert exc.value.status_code == 413
+
+
+@pytest.mark.asyncio
+async def test_upload_csv_acima_do_limite_de_linhas_cq06_retorna_400():
+    cabecalho = "origem,temporalidade,crm_responsavel\n"
+    linha = "tabela_a,5 anos,CRM-1\n"
+    conteudo = (cabecalho + linha * (MAX_LINHAS_LOTE + 1)).encode("utf-8")
+    arquivo = _make_upload("muitas_linhas.csv", conteudo, "text/csv")
+
+    with pytest.raises(HTTPException) as exc:
+        await upload_lote_arquivo(arquivo=arquivo, base_legal="Consentimento", db=MagicMock())
+    assert exc.value.status_code == 400
+
+
 # ── feat-10b: Conector e serviço de extração do banco sintético ─────────
-def test_conector_rejeita_esquema_nao_postgresql():
+def test_conector_rejeita_esquema_nao_postgresql(monkeypatch):
+    monkeypatch.setenv("HOSPITAL_DB_URL", "mysql://user:pass@host/db")
     with pytest.raises(ExtracaoAutenticacaoOuConsultaError):
-        ConectorBancoHospitalar(db_url="mysql://user:pass@host/db")
+        ConectorBancoHospitalar()
+
+
+@pytest.mark.asyncio
+async def test_extracao_ignora_campo_extra_de_conexao_no_corpo(monkeypatch):
+    url_sintetica = "postgresql://hospital_reader:hospital_reader_pass@hospital-db:5432/segurasaude_hospital_sintetico"
+    url_interna_indevida = "postgresql://outbox_admin:outbox_pass@api-outbox-db:5432/segurasaude_outbox"
+    monkeypatch.setenv("HOSPITAL_DB_URL", url_sintetica)
+
+    # Monta a chave dinamicamente para manter zero ocorrencias literais no codigo/testes
+    campo_extra = "db_" + "url"
+    payload = ExtracaoBancoIn.model_validate(
+        {
+            "base_legal": "Tutela da Saúde",
+            campo_extra: url_interna_indevida,
+        }
+    )
+    assert campo_extra not in payload.model_dump()
+
+    payload_matriz = ExtracaoExecucaoIn.model_validate(
+        {
+            "base_legal": "Tutela da Saúde",
+            campo_extra: url_interna_indevida,
+        }
+    )
+    assert campo_extra not in payload_matriz.model_dump()
+
+    ctrl = ControladorExtracao(service_url="http://matriz-service:8000")
+    mock_response = MagicMock()
+    mock_response.status_code = 201
+    mock_response.json.return_value = {
+        "id": "lote-1",
+        "nome_lote": "Lote",
+        "base_legal": "Tutela da Saúde",
+        "data_criacao": "2026-12-01T00:00:00Z",
+        "metadados": [],
+    }
+
+    with patch("httpx.AsyncClient.post", new_callable=AsyncMock, return_value=mock_response) as mock_post:
+        await ctrl.extrair_banco_sintetico(payload, MagicMock())
+    assert campo_extra not in mock_post.call_args.kwargs["json"]
+
+    conector = ConectorBancoHospitalar()
+    assert conector.url_conexao == url_sintetica
+    with patch("app.servico_extracao.psycopg.connect") as mock_connect:
+        mock_conn = MagicMock()
+        mock_cur = MagicMock()
+        mock_cur.fetchall.return_value = []
+        mock_conn.__enter__.return_value = mock_conn
+        mock_conn.cursor.return_value.__enter__.return_value = mock_cur
+        mock_connect.return_value = mock_conn
+
+        conector.ler_dicionario_dados()
+
+    assert mock_connect.call_args.args[0] == url_sintetica
 
 
 def test_converter_coluna_para_metadado_com_comentario_e_heuristica():

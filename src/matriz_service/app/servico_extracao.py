@@ -97,20 +97,20 @@ class ConectorBancoHospitalar:
     Conector exclusivo para o banco PostgreSQL sintético externo do hospital (D01, ASR03).
     """
 
-    def __init__(self, db_url: Optional[str] = None, timeout: int = EXTRACAO_TIMEOUT_SEGUNDOS):
-        url = (db_url or DEFAULT_HOSPITAL_DB_URL).strip()
+    def __init__(self, timeout: int = EXTRACAO_TIMEOUT_SEGUNDOS):
+        url = os.getenv("HOSPITAL_DB_URL", DEFAULT_HOSPITAL_DB_URL).strip()
         if not url.startswith(("postgresql://", "postgres://")):
             raise ExtracaoAutenticacaoOuConsultaError(
                 mensagem="Conexão permitida exclusivamente para banco PostgreSQL sintético (D01).",
                 detalhe="Esquema de conexão inválido.",
             )
-        self.db_url = url
+        self.url_conexao = url
         self.timeout = timeout
 
     def conectar(self):
         try:
             return psycopg.connect(
-                self.db_url,
+                self.url_conexao,
                 row_factory=dict_row,
                 connect_timeout=self.timeout,
             )
@@ -238,7 +238,6 @@ def executar_extracao_banco_sintetico(
     nome_lote: Optional[str] = None,
     analista_responsavel: Optional[str] = None,
     schema_name: str = "public",
-    db_url: Optional[str] = None,
 ) -> dict[str, Any]:
     """
     Executa extração completa do banco sintético hospitalar com persistência
@@ -254,7 +253,7 @@ def executar_extracao_banco_sintetico(
     )
 
     try:
-        conector = ConectorBancoHospitalar(db_url=db_url)
+        conector = ConectorBancoHospitalar()
         colunas, atores_por_tabela = conector.ler_dicionario_dados(schema_name=schema_name)
     except ExtracaoErro as exc:
         _registrar_erro_outbox(

@@ -84,21 +84,38 @@ class TestExtracaoBancoSintetico:
         """Credenciais erradas devem abortar com HTTP 502, 0 lotes parciais e log de erro."""
         antes = len(requests.get(f"{API_URL}/metadados/lotes?limit=500", timeout=5).json())
 
-        resp = requests.post(
-            f"{API_URL}/extracao/banco-sintetico",
-            json={
-                "nome_lote": "Extração Credencial Invalida",
-                "base_legal": "Tutela da Saúde",
-                "db_url": "postgresql://usuario_invalido:senha_errada@hospital-db:5432/segurasaude_hospital_sintetico",
-            },
-            timeout=10,
+        subprocess.run(
+            [
+                "docker", "compose", "exec", "-T", "hospital-db",
+                "psql", "-U", "hospital_admin", "-d", "segurasaude_hospital_sintetico",
+                "-c", "ALTER ROLE hospital_reader WITH PASSWORD 'senha_invalida_teste';",
+            ],
+            check=True,
         )
-        assert resp.status_code == 502
-        detail = resp.json()["detail"]
-        assert detail["lotes_parciais"] == 0
+        try:
+            resp = requests.post(
+                f"{API_URL}/extracao/banco-sintetico",
+                json={
+                    "nome_lote": "Extração Credencial Invalida",
+                    "base_legal": "Tutela da Saúde",
+                },
+                timeout=10,
+            )
+            assert resp.status_code == 502
+            detail = resp.json()["detail"]
+            assert detail["lotes_parciais"] == 0
 
-        depois = len(requests.get(f"{API_URL}/metadados/lotes?limit=500", timeout=5).json())
-        assert depois == antes
+            depois = len(requests.get(f"{API_URL}/metadados/lotes?limit=500", timeout=5).json())
+            assert depois == antes
+        finally:
+            subprocess.run(
+                [
+                    "docker", "compose", "exec", "-T", "hospital-db",
+                    "psql", "-U", "hospital_admin", "-d", "segurasaude_hospital_sintetico",
+                    "-c", "ALTER ROLE hospital_reader WITH PASSWORD 'hospital_reader_pass';",
+                ],
+                check=False,
+            )
 
     def test_cq03_banco_hospitalar_offline_retorna_503_e_registra_erro(self):
         """Simula banco sintético hospitalar offline (CQ03) e comprova 0 lotes parciais + log de erro."""

@@ -137,7 +137,6 @@ class ExtracaoExecucaoIn(BaseModel):
     nome_lote: Optional[str] = None
     analista_responsavel: Optional[str] = None
     schema_name: str = "public"
-    db_url: Optional[str] = None
 
 
 @app.post("/extracao/executar", status_code=201)
@@ -150,7 +149,6 @@ def executar_extracao(payload: ExtracaoExecucaoIn):
             nome_lote=payload.nome_lote,
             analista_responsavel=payload.analista_responsavel,
             schema_name=payload.schema_name,
-            db_url=payload.db_url,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))

@@ -14,6 +14,7 @@ from api.schemas import MetadadosIn
 
 COLUNAS_OBRIGATORIAS = ("origem", "temporalidade", "crm_responsavel")
 VERDADEIROS = frozenset({"true", "1", "sim", "s", "yes"})
+MAX_LINHAS_LOTE = 10_000
 
 
 def _texto_ou_none(valor: Any) -> str | None:
@@ -47,6 +48,11 @@ def _parse_csv_metadados(texto: str) -> dict[str, Any]:
         raise HTTPException(
             status_code=400,
             detail="O CSV precisa de cabeçalho e ao menos uma linha de dados.",
+        )
+    if len(linhas_brutas) - 1 > MAX_LINHAS_LOTE:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Lote excede o limite de {MAX_LINHAS_LOTE} linhas (CQ06).",
         )
 
     cabecalho = [col.strip().lower() for col in linhas_brutas[0]]
@@ -110,6 +116,12 @@ def _parse_json_metadados(texto: str) -> dict[str, Any]:
         raise HTTPException(
             status_code=400,
             detail='O JSON deve ser uma lista de metadados ou um objeto com a chave "metadados".',
+        )
+
+    if len(lista_bruta) > MAX_LINHAS_LOTE:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Lote excede o limite de {MAX_LINHAS_LOTE} linhas (CQ06).",
         )
 
     itens_validados: list[dict[str, Any]] = []

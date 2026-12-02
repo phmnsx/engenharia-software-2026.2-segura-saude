@@ -150,3 +150,13 @@ class TestUploadMetadadosArquivos:
             timeout=5,
         )
         assert resp.status_code == 400
+
+    def test_upload_acima_de_5mb_retorna_413(self):
+        conteudo_grande = b"a" * ((5 * 1024 * 1024) + 1)
+        resp = requests.post(
+            f"{API_URL}/metadados/upload",
+            files={"arquivo": ("grande.csv", conteudo_grande, "text/csv")},
+            data={"base_legal": "Consentimento"},
+            timeout=15,
+        )
+        assert resp.status_code == 413
