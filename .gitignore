@@ -221,3 +221,6 @@ __marimo__/
 
 # Backups locais dos bancos (contém dados sensíveis - nunca versionar)
 backups/
+
+# Certificados TLS locais do Nginx (chave privada - nunca versionar)
+infra/nginx/certs/
