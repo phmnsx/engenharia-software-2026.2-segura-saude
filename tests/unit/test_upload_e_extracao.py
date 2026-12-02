@@ -267,6 +267,7 @@ def test_executar_extracao_banco_sintetico_persiste_atomicamente():
 
     assert res["id"] == "lote-ext-1"
     assert res["total_metadados"] == 1
+    assert mock_cur.executemany.called
     assert mock_conn.commit.called
     assert mock_log.called
     assert mock_session.add.called
@@ -322,7 +323,7 @@ def test_cq03_erro_na_persistencia_executa_rollback_estrito():
         "analista_responsavel": None,
         "data_criacao": "2026-11-29T00:00:00Z",
     }
-    mock_cur.execute.side_effect = [None, RuntimeError("falha simulada no meio do lote")]
+    mock_cur.executemany.side_effect = RuntimeError("falha simulada no meio do lote")
     mock_conn.cursor.return_value.__enter__.return_value = mock_cur
 
     with patch("app.servico_extracao.ConectorBancoHospitalar.ler_dicionario_dados", return_value=(colunas_fake, {})), \
