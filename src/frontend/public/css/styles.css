@@ -71,3 +71,4 @@ input:focus, select:focus, textarea:focus, button:focus-visible, a:focus-visible
 .login-card h1 { text-align: center; }
 .oculto { display: none !important; }
 @media (max-width: 760px) { .layout { flex-direction: column; } .sidebar { width: 100%; } .conteudo { padding: 18px; } .matriz { grid-template-columns: repeat(2, 1fr); } }
+[hidden] { display: none !important; }

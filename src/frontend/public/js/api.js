@@ -14,6 +14,10 @@ function formatarDetalhe(detail) {
   if (Array.isArray(detail)) {
     return detail.map((d) => `${(d.loc || []).slice(1).join(".")}: ${d.msg}`).join("; ");
   }
+  if (detail.mensagem) {
+    const texto = detail.codigo ? `${detail.codigo}: ${detail.mensagem}` : detail.mensagem;
+    return detail.detalhe ? `${texto} (${detail.detalhe})` : texto;
+  }
   return JSON.stringify(detail);
 }
 
@@ -53,6 +57,13 @@ export const listarLotes = (limit = 50) => request(`/metadados/lotes?limit=${lim
 export const obterLote = (id) => request(`/metadados/lotes/${encodeURIComponent(id)}`);
 export const criarLote = (payload) =>
   request("/metadados/lotes", {
+    method: "POST",
+    headers: JSON_HEADERS,
+    body: JSON.stringify(payload),
+  });
+
+export const extrairBancoSintetico = (payload) =>
+  request("/extracao/banco-sintetico", {
     method: "POST",
     headers: JSON_HEADERS,
     body: JSON.stringify(payload),
