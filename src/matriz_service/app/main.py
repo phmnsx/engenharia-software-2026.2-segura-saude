@@ -2,11 +2,14 @@ import asyncio
 from contextlib import asynccontextmanager
 import json
 import logging
+from typing import Optional
 from uuid import UUID
 
 from fastapi import FastAPI, HTTPException, Query
+from pydantic import BaseModel
 
 from app.db import get_connection
+from app.servico_extracao import ExtracaoErro, executar_extracao_banco_sintetico
 from app.servico_matriz import calcular_e_salvar
 from app.servico_metadados import (
     ingerir_lote_metadados,
@@ -127,3 +130,27 @@ def obter_lote(lote_id: UUID):
     if not lote:
         raise HTTPException(status_code=404, detail="Lote não encontrado.")
     return lote
+
+
+class ExtracaoExecucaoIn(BaseModel):
+    base_legal: str
+    nome_lote: Optional[str] = None
+    analista_responsavel: Optional[str] = None
+    schema_name: str = "public"
+
+
+@app.post("/extracao/executar", status_code=201)
+def executar_extracao(payload: ExtracaoExecucaoIn):
+    if not payload.base_legal or not payload.base_legal.strip():
+        raise HTTPException(status_code=400, detail="Base legal é obrigatória (RN01).")
+    try:
+        return executar_extracao_banco_sintetico(
+            base_legal=payload.base_legal,
+            nome_lote=payload.nome_lote,
+            analista_responsavel=payload.analista_responsavel,
+            schema_name=payload.schema_name,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except ExtracaoErro as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.to_detail())
