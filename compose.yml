@@ -1,8 +1,8 @@
 x-rabbit-env: &r-env # Variáveis relacionadas ao RabbitMQ
   RABBITMQ_HOST: rabbitmq
   RABBITMQ_PORT: 5672
-  RABBITMQ_USER: guest
-  RABBITMQ_PASS: guest
+  RABBITMQ_USER: ${RABBITMQ_USER:-guest}
+  RABBITMQ_PASS: ${RABBITMQ_PASS:-guest}
 
 # Definição de um db-outbox
 x-db-outbox: &db-outbox
@@ -10,7 +10,7 @@ x-db-outbox: &db-outbox
   environment:
     POSTGRES_DB: segurasaude_outbox
     POSTGRES_USER: outbox_admin
-    POSTGRES_PASSWORD: outbox_pass
+    POSTGRES_PASSWORD: ${OUTBOX_DB_PASSWORD:-outbox_pass}
   volumes:
     - ./infra/outbox_db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
   healthcheck:
@@ -28,11 +28,12 @@ x-gateway: &gateway
     <<: *r-env
     LOG_SERVICE_URL: http://log-service:8000
     MATRIZ_SERVICE_URL: http://matriz-service:8000
-    OUTBOX_DB_URL: postgresql+psycopg://outbox_admin:outbox_pass@api-outbox-db:5432/segurasaude_outbox
+    OUTBOX_DB_URL: postgresql+psycopg://outbox_admin:${OUTBOX_DB_PASSWORD:-outbox_pass}@api-outbox-db:5432/segurasaude_outbox
     DB_NAME: segurasaude_outbox
     DB_USER: outbox_admin
-    DB_PASSWORD: outbox_pass
-    
+    DB_PASSWORD: ${OUTBOX_DB_PASSWORD:-outbox_pass}
+    JWT_SECRET_KEY: ${JWT_SECRET_KEY:-segurasaude-dev-secret-key-change-in-prod}
+
   expose:
     - "8082"
   depends_on:
@@ -61,8 +62,8 @@ services:
       - "5673:5672"
       - "15672:15672"
     environment:
-      RABBITMQ_DEFAULT_USER: guest
-      RABBITMQ_DEFAULT_PASS: guest
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-guest}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASS:-guest}
     healthcheck:
       test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
       interval: 10s
@@ -187,7 +188,7 @@ services:
     environment:
       <<: *r-env
       DATABASE_URL: postgresql://app_user:app_user_dev_pass@metadados-db:5432/segurasaude
-      OUTBOX_DB_URL: postgresql+psycopg://outbox_admin:outbox_pass@matriz-outbox-db:5432/segurasaude_outbox 
+      OUTBOX_DB_URL: postgresql+psycopg://outbox_admin:${OUTBOX_DB_PASSWORD:-outbox_pass}@matriz-outbox-db:5432/segurasaude_outbox
       LOG_SERVICE_URL: http://log-service:8000
       HOSPITAL_DB_URL: postgresql://hospital_reader:hospital_reader_pass@hospital-db:5432/segurasaude_hospital_sintetico
     depends_on:
