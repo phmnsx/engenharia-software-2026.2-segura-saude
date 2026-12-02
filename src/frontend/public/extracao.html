@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Extração · SeguraSaúde</title>
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+<div class="layout">
+  <main class="conteudo" id="conteudo">
+    <h1>Extração do banco sintético</h1>
+    <p class="subtitulo">Lê somente a estrutura (metadados) do banco hospitalar sintético. Nenhum dado de paciente é lido.</p>
+    <div id="alerta"></div>
+    <section class="card" id="conexao">
+      <h2>Conexão ao banco</h2>
+      <p>A fonte de dados é configurada no servidor e a leitura é somente leitura.</p>
+      <p class="dica">Nenhuma credencial é digitada ou exibida aqui. As tabelas lidas aparecem no lote gerado pela extração.</p>
+    </section>
+    <form class="card" id="form-extracao" novalidate>
+      <label for="base_legal">Base legal (LGPD) *</label>
+      <input type="text" id="base_legal" maxlength="200" required>
+      <label for="nome_lote">Nome do lote</label>
+      <input type="text" id="nome_lote" maxlength="200">
+      <label for="schema_name">Schema</label>
+      <input type="text" id="schema_name" maxlength="63" value="public">
+      <p class="dica">Sem nome, o lote recebe um nome automático.</p>
+      <div class="linha-acoes"><button type="submit" class="btn" id="extrair">Extrair do banco sintético</button></div>
+    </form>
+    <section class="card" id="resultado" hidden></section>
+  </main>
+</div>
+<script type="module" src="js/extracao.js"></script>
+</body>
+</html>

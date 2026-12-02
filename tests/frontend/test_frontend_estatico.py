@@ -4,7 +4,7 @@ from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parents[2]
 PUBLIC = RAIZ / "src" / "frontend" / "public"
-PAGINAS = ["index", "dashboard", "lote", "formulario", "upload", "audit-log"]
+PAGINAS = ["index", "dashboard", "lote", "formulario", "upload", "extracao", "audit-log"]
 
 
 class Coletor(HTMLParser):
@@ -32,9 +32,17 @@ def test_paginas_existem_e_referenciam_arquivos_reais():
                 assert (PUBLIC / alvo).is_file(), f"{nome}.html referencia arquivo inexistente: {alvo}"
 
 
-def test_login_tem_nome_e_perfil():
+def test_login_tem_email_e_senha():
     ids = {a.get("id") for _, a in carregar("index")}
-    assert {"nome", "perfil", "form-login"} <= ids
+    assert {"email", "senha", "form-login"} <= ids
+    assert "perfil" not in ids
+
+
+def test_login_usa_backend_e_envia_token():
+    login = (PUBLIC / "js" / "login.js").read_text(encoding="utf-8")
+    api = (PUBLIC / "js" / "api.js").read_text(encoding="utf-8")
+    assert "/auth/login" in api and "Authorization" in api
+    assert "localStorage" not in login and "entrar(nome, perfil)" not in login
 
 
 def test_formularios_exigem_base_legal_rn01():
@@ -127,3 +135,26 @@ def test_filtros_em_tempo_real_sem_reload_e_contadores():
 
     lote_js = (PUBLIC / "js" / "lote.js").read_text(encoding="utf-8")
     assert "renderContadoresRisco" in lote_js and "matriz?.detalhes" in lote_js
+    
+    
+def test_extracao_exige_base_legal_e_e_do_analista():
+    base = [a for t, a in carregar("extracao") if a.get("id") == "base_legal"]
+    assert base and "required" in base[0], "extracao: base_legal deve ser obrigatoria (RN01)"
+    js = (PUBLIC / "js" / "extracao.js").read_text(encoding="utf-8")
+    assert "RN01" in js and "exigirPerfil([PERFIS.ANALISTA])" in js
+    api = (PUBLIC / "js" / "api.js").read_text(encoding="utf-8")
+    assert "/extracao/banco-sintetico" in api
+    menu = (PUBLIC / "js" / "ui.js").read_text(encoding="utf-8")
+    linha = next(l for l in menu.splitlines() if 'chave: "extracao"' in l)
+    assert "DESENVOLVEDOR" not in linha, "menu extracao nao pode aparecer ao desenvolvedor"
+
+
+def test_extracao_nao_pede_credenciais_do_banco():
+    ids = {a.get("id") for _, a in carregar("extracao")}
+    assert not ids & {"db_url", "senha", "password", "host"}
+    assert "db_url" not in (PUBLIC / "js" / "extracao.js").read_text(encoding="utf-8")
+
+
+def test_erro_cq03_mostra_mensagem_na_tela():
+    api = (PUBLIC / "js" / "api.js").read_text(encoding="utf-8")
+    assert "detail.mensagem" in api
