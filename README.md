@@ -70,6 +70,17 @@ O projeto é estruturado em microsserviços orquestrados via Docker Compose, uti
 | **Status do Gateway e RabbitMQ** | `http://localhost:8080/status` |
 | **Log Service (direto)** | `http://localhost:8005/logs/audit` |
 
+**Todas as páginas:**
+```
+https://localhost:8443/app/
+https://localhost:8443/app/dashboard.html
+https://localhost:8443/app/formulario.html
+https://localhost:8443/app/upload.html
+https://localhost:8443/app/extracao.html
+https://localhost:8443/app/lote.html?id=<id do lote>
+https://localhost:8443/app/audit-log.html
+```
+
 ### Credenciais de Login (Ambiente Sintético)
 
 | Perfil | E-mail | Senha | Funcionalidades na UI |
