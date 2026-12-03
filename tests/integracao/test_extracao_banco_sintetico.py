@@ -112,9 +112,9 @@ class TestExtracaoBancoSintetico:
         finally:
             subprocess.run(
                 [
-                    "docker", "compose", "exec", "-T", "hospital-db",
-                    "psql", "-U", "hospital_admin", "-d", "segurasaude_hospital_sintetico",
-                    "-c", "ALTER ROLE hospital_reader WITH PASSWORD 'hospital_reader_pass';",
+                    "docker", "compose", "exec", "-T", "hospital-db", "sh", "-c",
+                    "psql -U hospital_admin -d segurasaude_hospital_sintetico "
+                    "-c \"ALTER ROLE hospital_reader WITH PASSWORD '$HOSPITAL_READER_PASSWORD';\"",
                 ],
                 check=False,
             )

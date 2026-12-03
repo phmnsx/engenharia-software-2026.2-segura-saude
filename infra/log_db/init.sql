@@ -46,7 +46,9 @@ CREATE TRIGGER trg_system_logs_no_truncate
     FOR EACH STATEMENT EXECUTE FUNCTION prevent_log_modification();
 
 -- Usuário com privilégio mínimo
-CREATE ROLE log_writer LOGIN PASSWORD 'log_writer_dev_pass';
+-- A senha vem da variável de ambiente LOG_WRITER_PASSWORD do contêiner (definida no compose/.env).
+\getenv log_writer_pwd LOG_WRITER_PASSWORD
+CREATE ROLE log_writer LOGIN PASSWORD :'log_writer_pwd';
 
 REVOKE ALL ON ALL TABLES IN SCHEMA public FROM PUBLIC;
 GRANT USAGE ON SCHEMA public TO log_writer;

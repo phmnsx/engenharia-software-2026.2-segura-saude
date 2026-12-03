@@ -44,6 +44,8 @@ CREATE TABLE IF NOT EXISTS telemetria_leitos (
 COMMENT ON COLUMN telemetria_leitos.codigo_leito IS '{"categoria": "Técnico", "temporalidade": "2 anos", "criptografado": false, "atores_com_acesso": ["enfermagem"]}';
 
 -- Usuário somente leitura para o conector do SeguraSaúde (privilégio mínimo)
-CREATE ROLE hospital_reader LOGIN PASSWORD 'hospital_reader_pass';
+-- A senha vem da variável de ambiente HOSPITAL_READER_PASSWORD do contêiner (definida no compose/.env).
+\getenv hospital_reader_pwd HOSPITAL_READER_PASSWORD
+CREATE ROLE hospital_reader LOGIN PASSWORD :'hospital_reader_pwd';
 GRANT USAGE ON SCHEMA public TO hospital_reader;
 GRANT SELECT ON ALL TABLES IN SCHEMA public TO hospital_reader;
