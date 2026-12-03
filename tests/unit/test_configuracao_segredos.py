@@ -82,3 +82,42 @@ def test_nao_ha_arquivo_env_versionado():
     if resultado.returncode != 0:
         pytest.skip("git indisponivel")
     assert resultado.stdout.strip() == ""
+
+
+# --- Senhas dos usuários internos dos bancos (criados nos init.sql) ---
+USUARIOS_INTERNOS = {
+    # variável: (arquivo SQL que cria o papel, papel, arquivo com a URL padrão do código)
+    "APP_USER_PASSWORD": ("infra/metadados_db/init_user.sql", "app_user", "src/matriz_service/app/db.py"),
+    "HOSPITAL_READER_PASSWORD": ("infra/hospital_db/init.sql", "hospital_reader", "src/matriz_service/app/servico_extracao.py"),
+    "LOG_WRITER_PASSWORD": ("infra/log_db/init.sql", "log_writer", "src/log_service/app/db.py"),
+}
+
+
+@pytest.mark.parametrize("variavel", USUARIOS_INTERNOS)
+def test_init_sql_cria_o_usuario_com_senha_vinda_do_ambiente(variavel):
+    arquivo, papel, _ = USUARIOS_INTERNOS[variavel]
+    sql = (RAIZ / arquivo).read_text(encoding="utf-8")
+    assert "\\getenv" in sql and variavel in sql
+    assert re.search(rf"CREATE ROLE {papel} LOGIN PASSWORD :'\w+';", sql)
+    assert not re.search(r"PASSWORD\s+'", sql), "senha literal no SQL"
+
+
+@pytest.mark.parametrize("variavel", USUARIOS_INTERNOS)
+def test_compose_entrega_a_mesma_senha_ao_banco_e_ao_cliente(variavel):
+    _, papel, _ = USUARIOS_INTERNOS[variavel]
+    assert len(re.findall(rf"^\s+{variavel}: \$\{{{variavel}:-", COMPOSE, re.M)) == 1
+    assert len(re.findall(rf"{papel}:\$\{{{variavel}:-[^}}]*\}}@", COMPOSE)) == 1
+
+
+def test_compose_nao_tem_senha_de_usuario_interno_fixa():
+    sem_padroes = PADRAO_VARIAVEL.sub("", COMPOSE)
+    for senha in ("app_user_dev_pass", "hospital_reader_pass", "log_writer_dev_pass"):
+        assert senha not in sem_padroes
+
+
+@pytest.mark.parametrize("variavel", USUARIOS_INTERNOS)
+def test_url_padrao_do_codigo_usa_a_senha_do_env_example(variavel):
+    _, papel, codigo = USUARIOS_INTERNOS[variavel]
+    fonte = (RAIZ / codigo).read_text(encoding="utf-8")
+    achado = re.search(rf"{papel}:([^@\"']+)@", fonte)
+    assert achado and achado.group(1) == _variaveis_do_env_example()[variavel]

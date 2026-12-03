@@ -168,6 +168,7 @@ services:
       POSTGRES_DB: segurasaude
       POSTGRES_USER: app_admin
       POSTGRES_PASSWORD: ${DB_ADMIN_PASSWORD:-dev_admin_pass}
+      APP_USER_PASSWORD: ${APP_USER_PASSWORD:-app_user_dev_pass}
     volumes:
       - metadados_db_data:/var/lib/postgresql/data
       - ./infra/metadados_db/init.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
@@ -187,10 +188,10 @@ services:
     container_name: matriz-service
     environment:
       <<: *r-env
-      DATABASE_URL: postgresql://app_user:app_user_dev_pass@metadados-db:5432/segurasaude
+      DATABASE_URL: postgresql://app_user:${APP_USER_PASSWORD:-app_user_dev_pass}@metadados-db:5432/segurasaude
       OUTBOX_DB_URL: postgresql+psycopg://outbox_admin:${OUTBOX_DB_PASSWORD:-outbox_pass}@matriz-outbox-db:5432/segurasaude_outbox
       LOG_SERVICE_URL: http://log-service:8000
-      HOSPITAL_DB_URL: postgresql://hospital_reader:hospital_reader_pass@hospital-db:5432/segurasaude_hospital_sintetico
+      HOSPITAL_DB_URL: postgresql://hospital_reader:${HOSPITAL_READER_PASSWORD:-hospital_reader_pass}@hospital-db:5432/segurasaude_hospital_sintetico
     depends_on:
       metadados-db:
         condition: service_healthy
@@ -219,6 +220,7 @@ services:
       POSTGRES_DB: segurasaude_hospital_sintetico
       POSTGRES_USER: hospital_admin
       POSTGRES_PASSWORD: ${HOSPITAL_DB_ADMIN_PASSWORD:-hospital_admin_pass}
+      HOSPITAL_READER_PASSWORD: ${HOSPITAL_READER_PASSWORD:-hospital_reader_pass}
     volumes:
       - hospital_db_data:/var/lib/postgresql/data
       - ./infra/hospital_db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
@@ -237,6 +239,7 @@ services:
       POSTGRES_DB: segurasaude_logs
       POSTGRES_USER: log_admin
       POSTGRES_PASSWORD: ${LOG_DB_ADMIN_PASSWORD:-dev_admin_pass}
+      LOG_WRITER_PASSWORD: ${LOG_WRITER_PASSWORD:-log_writer_dev_pass}
     volumes:
       - log_db_data:/var/lib/postgresql/data
       - ./infra/log_db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
@@ -255,7 +258,7 @@ services:
     container_name: log-service
     environment:
       <<: *r-env
-      LOG_DATABASE_URL: postgresql://log_writer:log_writer_dev_pass@log-db:5432/segurasaude_logs
+      LOG_DATABASE_URL: postgresql://log_writer:${LOG_WRITER_PASSWORD:-log_writer_dev_pass}@log-db:5432/segurasaude_logs
     depends_on:
       log-db:
         condition: service_healthy
