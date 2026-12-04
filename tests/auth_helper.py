@@ -2,7 +2,7 @@ import os
 
 import requests
 
-_BASE = os.getenv("API_URL", "http://localhost:8082")
+_BASE = os.getenv("API_URL", "http://localhost:8080")
 _CREDENCIAIS = {
     "ANALISTA": ("analista@segurasaude.local", "Analista@123"),
     "DESENVOLVEDOR": ("dev@segurasaude.local", "Dev@123"),
