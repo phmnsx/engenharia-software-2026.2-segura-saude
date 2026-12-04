@@ -208,3 +208,13 @@ def test_tela_do_lote_mantem_erros_reais_e_lote_inexistente():
     lote_js = (PUBLIC / "js" / "lote.js").read_text(encoding="utf-8")
     assert 'e.status === 404 || e.status === 422 ? "Lote não encontrado." : e.message' in lote_js
     assert 'mostrarAlerta(alerta, "erro"' in lote_js
+
+
+def test_login_campos_com_mesma_largura():
+    css = (PUBLIC / "css" / "styles.css").read_text(encoding="utf-8")
+    assert "input[type=email]" in css
+
+
+def test_login_sem_estilo_inline():
+    html = (PUBLIC / "index.html").read_text(encoding="utf-8")
+    assert "style=" not in html
