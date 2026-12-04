@@ -39,7 +39,7 @@ th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--bor
 th { color: var(--muted); font-weight: 600; font-size: .8rem; text-transform: uppercase; letter-spacing: .03em; }
 .tabela-wrap { overflow-x: auto; }
 label { display: block; font-weight: 600; margin: 12px 0 4px; font-size: .9rem; }
-input[type=text], input[type=password], input[type=file], select, textarea { width: 100%; padding: 9px 10px; border: 1px solid var(--border); border-radius: 6px; font: inherit; background: #fff; }
+input[type=text], input[type=email], input[type=password], input[type=file], select, textarea { width: 100%; padding: 9px 10px; border: 1px solid var(--border); border-radius: 6px; font: inherit; background: #fff; }
 input:focus, select:focus, textarea:focus, button:focus-visible, a:focus-visible { outline: 2px solid var(--teal); outline-offset: 1px; }
 .dica { color: var(--muted); font-size: .82rem; margin-top: 4px; }
 .btn { background: var(--teal); color: #fff; border: 0; border-radius: 6px; padding: 10px 18px; font: inherit; font-weight: 600; cursor: pointer; }
@@ -67,8 +67,14 @@ input:focus, select:focus, textarea:focus, button:focus-visible, a:focus-visible
 .matriz .baixo { background: var(--ok); } .matriz .medio { background: var(--warn); }
 .matriz .alto { background: var(--danger); } .matriz .critico { background: var(--crit); }
 .login-wrap { min-height: 100vh; display: flex; align-items: center; justify-content: center; background: linear-gradient(135deg, var(--navy), var(--navy-2)); }
-.login-card { background: #fff; border-radius: 12px; padding: 30px; width: 100%; max-width: 400px; }
-.login-card h1 { text-align: center; }
+.login-card { background: #fff; border-radius: 14px; padding: 38px 34px 34px; width: 100%; max-width: 420px; margin: 20px; box-shadow: 0 18px 48px rgba(0, 0, 0, .28); }
+.login-card h1.marca { text-align: center; font-size: 2rem; letter-spacing: -.01em; margin-bottom: 6px; }
+.login-card h1.marca span { color: var(--teal); }
+.login-card .subtitulo { text-align: center; margin-bottom: 26px; }
+.login-card label { margin-top: 16px; }
+.login-card input { padding: 12px 14px; border-radius: 8px; }
+.login-card .linha-acoes { margin-top: 26px; }
+.login-card .btn { width: 100%; padding: 12px 18px; border-radius: 8px; font-size: 1rem; }
 .oculto { display: none !important; }
 @media (max-width: 760px) { .layout { flex-direction: column; } .sidebar { width: 100%; } .conteudo { padding: 18px; } .matriz { grid-template-columns: repeat(2, 1fr); } }
 [hidden] { display: none !important; }
