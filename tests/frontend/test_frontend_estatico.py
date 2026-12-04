@@ -179,3 +179,32 @@ def test_atualizacao_automatica_a_cada_2s_sem_f5():
 def test_atualizacao_automatica_preserva_filtro_de_categoria():
     lote_js = (PUBLIC / "js" / "lote.js").read_text(encoding="utf-8")
     assert "const selecionada = selCat.value" in lote_js
+
+
+def test_cadastro_upload_e_extracao_abrem_o_lote_como_recem_criado():
+    for js_nome in ("formulario.js", "upload.js", "extracao.js"):
+        texto = (PUBLIC / "js" / js_nome).read_text(encoding="utf-8")
+        assert "lote.html?id=${encodeURIComponent(lote.id)}&novo=1" in texto, js_nome
+
+
+def test_extracao_vai_direto_para_a_tela_do_lote():
+    js = (PUBLIC / "js" / "extracao.js").read_text(encoding="utf-8")
+    assert "window.location.href" in js
+    assert "Abrir lote" not in js
+
+
+def test_tela_do_lote_mostra_processamento_em_vez_de_erro():
+    lote_js = (PUBLIC / "js" / "lote.js").read_text(encoding="utf-8")
+    assert 'get("novo") === "1"' in lote_js
+    assert "LIMITE_ESPERA_MS = 15000" in lote_js
+    assert "Lote em processamento..." in lote_js
+    assert "Calculando matriz de risco..." in lote_js
+    assert "O processamento está demorando, tente novamente em instantes" in lote_js
+    # A mudança de mensagem após o limite precisa redesenhar a tela (detector de mudança).
+    assert "demorando: demorando()" in lote_js
+
+
+def test_tela_do_lote_mantem_erros_reais_e_lote_inexistente():
+    lote_js = (PUBLIC / "js" / "lote.js").read_text(encoding="utf-8")
+    assert 'e.status === 404 || e.status === 422 ? "Lote não encontrado." : e.message' in lote_js
+    assert 'mostrarAlerta(alerta, "erro"' in lote_js
