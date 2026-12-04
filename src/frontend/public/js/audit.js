@@ -1,16 +1,22 @@
 import { PERFIS, exigirPerfil } from "./auth.js";
 import { listarAuditLogs, listarLogsSistema, registrarAuditLog, ApiError } from "./api.js";
 import { el, limpar, mostrarAlerta, formatarData, montarSidebar } from "./ui.js";
+import { iniciarAtualizacaoAutomatica, criarDetectorDeMudanca } from "./polling.js";
 
 // UC Visualizar Logs / Criar Audit Log: tela exclusiva do Desenvolvedor (RN06).
 const s = exigirPerfil([PERFIS.DESENVOLVEDOR]);
 if (s) iniciar(s);
 
-function iniciar(sessao) {
+const mudou = criarDetectorDeMudanca();
+let erroExibido = false;
+
+async function iniciar(sessao) {
   montarSidebar("audit", sessao);
   const alerta = document.getElementById("alerta");
   prepararRegistro(sessao, alerta);
-  carregarLogs(alerta);
+  await carregarLogs(alerta);
+  // fix-2: os logs chegam pela fila; atualiza as tabelas a cada 2 s sem tocar no formulário.
+  iniciarAtualizacaoAutomatica(() => carregarLogs(alerta));
 }
 
 function tabela(cabecalho, linhas) {
@@ -31,6 +37,11 @@ function preencher(alvo, registros, vazio, cabecalho, linha) {
 async function carregarLogs(alerta) {
   try {
     const [audit, sistema] = await Promise.all([listarAuditLogs(100), listarLogsSistema(100)]);
+    if (erroExibido) {
+      mostrarAlerta(alerta, "", "");
+      erroExibido = false;
+    }
+    if (!mudou({ audit, sistema })) return;
     preencher(document.getElementById("logs"), audit, "Nenhum registro de auditoria.",
       ["Data/hora", "Ator", "Perfil", "Ação", "Recurso", "Motivo", "Status"],
       (l) => [formatarData(l.timestamp), l.actor_id, l.actor_role, l.action, l.resource, (l.details && l.details.motivo) || "—", l.status]);
@@ -43,6 +54,7 @@ async function carregarLogs(alerta) {
     } else {
       mostrarAlerta(alerta, "erro", e.message);
     }
+    erroExibido = true;
   }
 }
 

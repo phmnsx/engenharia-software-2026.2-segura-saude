@@ -1,11 +1,14 @@
 import { PERFIS, exigirPerfil } from "./auth.js";
 import { obterLote, obterMatriz } from "./api.js";
 import { el, limpar, mostrarAlerta, formatarData, montarSidebar, naoInformado, badgeNivel, NIVEIS } from "./ui.js";
+import { iniciarAtualizacaoAutomatica, criarDetectorDeMudanca } from "./polling.js";
 
 const s = exigirPerfil([PERFIS.ANALISTA, PERFIS.DESENVOLVEDOR]);
 if (s) iniciar(s);
 
 let metadadosCarregados = [];
+const mudou = criarDetectorDeMudanca();
+let erroExibido = false;
 
 async function iniciar(sessao) {
   montarSidebar("dashboard", sessao);
@@ -16,8 +19,20 @@ async function iniciar(sessao) {
     return;
   }
   configurarFiltros();
+  await carregar(id, alerta);
+  // fix-2: o lote e a matriz são gravados de forma assíncrona; atualiza sozinho a cada 2 s.
+  iniciarAtualizacaoAutomatica(() => carregar(id, alerta));
+}
+
+async function carregar(id, alerta) {
   try {
     const [lote, matriz] = await Promise.all([obterLote(id), obterMatriz(id).catch(() => null)]);
+    if (erroExibido) {
+      mostrarAlerta(alerta, "", "");
+      erroExibido = false;
+    }
+    if (!mudou({ lote, matriz })) return;
+
     document.getElementById("titulo").textContent = lote.nome_lote;
     renderResumo(lote);
     renderRisco(matriz);
@@ -38,6 +53,7 @@ async function iniciar(sessao) {
     aplicarFiltros();
   } catch (e) {
     mostrarAlerta(alerta, "erro", e.status === 404 ? "Lote não encontrado." : e.message);
+    erroExibido = true;
   }
 }
 
@@ -70,12 +86,14 @@ function configurarFiltros() {
 
 function popularFiltroCategorias(lista) {
   const selCat = document.getElementById("filtro-categoria");
+  const selecionada = selCat.value; // preserva o filtro escolhido entre atualizações automáticas
   const categorias = [...new Set(lista.map((m) => m.categoria).filter(Boolean))].sort();
   limpar(selCat);
   selCat.append(el("option", { value: "" }, "Todas"));
   for (const cat of categorias) {
     selCat.append(el("option", { value: cat }, cat));
   }
+  if (categorias.includes(selecionada)) selCat.value = selecionada;
 }
 
 function aplicarFiltros() {
