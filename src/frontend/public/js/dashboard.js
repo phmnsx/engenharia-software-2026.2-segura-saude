@@ -1,11 +1,14 @@
 import { PERFIS, exigirPerfil } from "./auth.js";
 import { listarLotes, obterMatriz } from "./api.js";
 import { el, limpar, mostrarAlerta, formatarData, montarSidebar, NIVEIS, badgeNivel } from "./ui.js";
+import { iniciarAtualizacaoAutomatica, criarDetectorDeMudanca } from "./polling.js";
 
 const s = exigirPerfil([PERFIS.ANALISTA, PERFIS.DESENVOLVEDOR]);
 if (s) iniciar(s);
 
 let lotesEnriquecidos = [];
+const mudou = criarDetectorDeMudanca();
+let erroExibido = false;
 
 async function iniciar(sessao) {
   montarSidebar("dashboard", sessao);
@@ -14,19 +17,34 @@ async function iniciar(sessao) {
     mostrarAlerta(alerta, "aviso", "Seu perfil não tem acesso a essa funcionalidade.");
   }
   configurarFiltros();
+  await carregar(alerta);
+  // fix-2: lotes e matrizes chegam de forma assíncrona; atualiza sozinho a cada 2 s.
+  iniciarAtualizacaoAutomatica(() => carregar(alerta));
+}
+
+async function carregar(alerta) {
   try {
     const lotes = await listarLotes(50);
-    preencherKpis(lotes);
     const matrizesPorLote = await carregarMatrizes(lotes.slice(0, 10));
-    lotesEnriquecidos = lotes.map((l) => ({
+    const enriquecidos = lotes.map((l) => ({
       ...l,
       nivel_risco: matrizesPorLote.get(l.id)?.nivel_risco ?? null,
     }));
+    if (erroExibido) {
+      mostrarAlerta(alerta, "", "");
+      erroExibido = false;
+    }
+    if (!mudou(enriquecidos)) return;
+    lotesEnriquecidos = enriquecidos;
+    preencherKpis(lotes);
     aplicarFiltros();
   } catch (e) {
     mostrarAlerta(alerta, "erro", e.message);
-    preencherTabela([]);
-    renderMatriz([]);
+    erroExibido = true;
+    if (!lotesEnriquecidos.length) {
+      preencherTabela([]);
+      renderMatriz([]);
+    }
   }
 }
 
