@@ -10,6 +10,13 @@ let metadadosCarregados = [];
 const mudou = criarDetectorDeMudanca();
 let erroExibido = false;
 
+// ?novo=1: lote e matriz são gravados de forma assíncrona; 404 ou matriz ausente significam "ainda processando".
+const LIMITE_ESPERA_MS = 15000;
+const recemCriado = new URLSearchParams(window.location.search).get("novo") === "1";
+const inicioEspera = Date.now();
+const demorando = () => recemCriado && Date.now() - inicioEspera >= LIMITE_ESPERA_MS;
+const MSG_DEMORANDO = "O processamento está demorando, tente novamente em instantes.";
+
 async function iniciar(sessao) {
   montarSidebar("dashboard", sessao);
   const alerta = document.getElementById("alerta");
@@ -31,7 +38,7 @@ async function carregar(id, alerta) {
       mostrarAlerta(alerta, "", "");
       erroExibido = false;
     }
-    if (!mudou({ lote, matriz })) return;
+    if (!mudou({ lote, matriz, demorando: demorando() })) return;
 
     document.getElementById("titulo").textContent = lote.nome_lote;
     renderResumo(lote);
@@ -52,7 +59,11 @@ async function carregar(id, alerta) {
     popularFiltroCategorias(metadadosCarregados);
     aplicarFiltros();
   } catch (e) {
-    mostrarAlerta(alerta, "erro", e.status === 404 ? "Lote não encontrado." : e.message);
+    if (e.status === 404 && recemCriado) {
+      mostrarAlerta(alerta, demorando() ? "aviso" : "info", demorando() ? MSG_DEMORANDO : "Lote em processamento...");
+    } else {
+      mostrarAlerta(alerta, "erro", e.status === 404 || e.status === 422 ? "Lote não encontrado." : e.message);
+    }
     erroExibido = true;
   }
 }
@@ -124,7 +135,12 @@ function renderRisco(matriz) {
   const alvo = document.getElementById("risco");
   limpar(alvo);
   if (!matriz) {
-    alvo.append(el("div", { class: "vazio" }, "Matriz ainda não calculada para este lote."));
+    if (recemCriado) {
+      const aviso = demorando();
+      alvo.append(el("div", { class: `alerta ${aviso ? "aviso" : "info"}`, role: "status" }, aviso ? MSG_DEMORANDO : "Calculando matriz de risco..."));
+    } else {
+      alvo.append(el("div", { class: "vazio" }, "Matriz ainda não calculada para este lote."));
+    }
     return;
   }
   alvo.append(el("p", {}, badgeNivel(matriz.nivel_risco)), el("p", {}, matriz.recomendacao_acao), el("p", { class: "dica" }, `Calculada em ${formatarData(matriz.data_hora)}`));

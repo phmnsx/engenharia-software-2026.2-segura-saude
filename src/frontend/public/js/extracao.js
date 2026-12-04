@@ -1,6 +1,6 @@
 import { PERFIS, exigirPerfil } from "./auth.js";
 import { extrairBancoSintetico } from "./api.js";
-import { el, limpar, mostrarAlerta, montarSidebar } from "./ui.js";
+import { mostrarAlerta, montarSidebar } from "./ui.js";
 
 const s = exigirPerfil([PERFIS.ANALISTA]);
 if (s) iniciar(s);
@@ -9,7 +9,6 @@ function iniciar(sessao) {
   montarSidebar("extracao", sessao);
   const alerta = document.getElementById("alerta");
   const botao = document.getElementById("extrair");
-  const resultado = document.getElementById("resultado");
 
   document.getElementById("form-extracao").addEventListener("submit", async (ev) => {
     ev.preventDefault();
@@ -24,25 +23,13 @@ function iniciar(sessao) {
     if (nome) payload.nome_lote = nome;
 
     botao.disabled = true;
-    resultado.hidden = true;
-    mostrarAlerta(alerta, "info", "Extraindo metadados do banco sintético...");
     try {
       const lote = await extrairBancoSintetico(payload);
-      mostrarAlerta(alerta, "ok", `Extração concluída: ${lote.metadados.length} metadado(s) no lote.`);
-      mostrarResultado(lote);
+      window.location.href = `lote.html?id=${encodeURIComponent(lote.id)}&novo=1`;
+      return;
     } catch (e) {
       mostrarAlerta(alerta, "erro", e.message);
     }
     botao.disabled = false;
   });
-
-  function mostrarResultado(lote) {
-    limpar(resultado);
-    resultado.append(
-      el("h2", {}, lote.nome_lote),
-      el("p", {}, `Base legal: ${lote.base_legal}`),
-      el("a", { class: "btn", href: `lote.html?id=${encodeURIComponent(lote.id)}` }, "Abrir lote"),
-    );
-    resultado.hidden = false;
-  }
 }

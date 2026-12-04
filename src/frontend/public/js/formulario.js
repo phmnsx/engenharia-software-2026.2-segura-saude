@@ -32,7 +32,7 @@ function iniciar(sessao) {
     botao.disabled = true;
     try {
       const lote = await criarLote({ nome_lote: nome, base_legal: baseLegal, analista_responsavel: sessao.nome, metadados });
-      window.location.href = `lote.html?id=${encodeURIComponent(lote.id)}`;
+      window.location.href = `lote.html?id=${encodeURIComponent(lote.id)}&novo=1`;
     } catch (e) {
       mostrarAlerta(alerta, "erro", e.message);
       botao.disabled = false;
