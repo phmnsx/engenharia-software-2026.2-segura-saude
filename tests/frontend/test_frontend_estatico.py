@@ -158,3 +158,24 @@ def test_extracao_nao_pede_credenciais_do_banco():
 def test_erro_cq03_mostra_mensagem_na_tela():
     api = (PUBLIC / "js" / "api.js").read_text(encoding="utf-8")
     assert "detail.mensagem" in api
+
+
+def test_atualizacao_automatica_a_cada_2s_sem_f5():
+    """fix-2: dashboard, lote e Audit Log se atualizam sozinhos (dados assíncronos)."""
+    polling = (PUBLIC / "js" / "polling.js").read_text(encoding="utf-8")
+    assert "INTERVALO_ATUALIZACAO_MS = 2000" in polling
+    # Próxima consulta só depois da anterior terminar: setTimeout encadeado, sem setInterval.
+    assert "setTimeout(ciclo" in polling and "setInterval" not in polling
+    # Só redesenha quando os dados mudam.
+    assert "criarDetectorDeMudanca" in polling
+
+    for js_nome in ("dashboard.js", "lote.js", "audit.js"):
+        texto = (PUBLIC / "js" / js_nome).read_text(encoding="utf-8")
+        assert 'from "./polling.js"' in texto, f"{js_nome} deve usar o polling"
+        assert "iniciarAtualizacaoAutomatica(" in texto and "mudou(" in texto, js_nome
+        assert "location.reload" not in texto, f"{js_nome} nao pode recarregar a pagina"
+
+
+def test_atualizacao_automatica_preserva_filtro_de_categoria():
+    lote_js = (PUBLIC / "js" / "lote.js").read_text(encoding="utf-8")
+    assert "const selecionada = selCat.value" in lote_js
