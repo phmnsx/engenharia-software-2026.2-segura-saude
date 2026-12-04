@@ -3,6 +3,9 @@ import { listarLotes, obterMatriz } from "./api.js";
 import { el, limpar, mostrarAlerta, formatarData, montarSidebar, NIVEIS, badgeNivel } from "./ui.js";
 import { iniciarAtualizacaoAutomatica, criarDetectorDeMudanca } from "./polling.js";
 
+const LIMITE_LOTES = 500;
+const matrizesPorLote = new Map();
+
 const s = exigirPerfil([PERFIS.ANALISTA, PERFIS.DESENVOLVEDOR]);
 if (s) iniciar(s);
 
@@ -24,8 +27,8 @@ async function iniciar(sessao) {
 
 async function carregar(alerta) {
   try {
-    const lotes = await listarLotes(50);
-    const matrizesPorLote = await carregarMatrizes(lotes.slice(0, 10));
+    const lotes = await listarLotes(LIMITE_LOTES);
+    await carregarMatrizesPendentes(lotes);
     const enriquecidos = lotes.map((l) => ({
       ...l,
       nivel_risco: matrizesPorLote.get(l.id)?.nivel_risco ?? null,
@@ -48,15 +51,14 @@ async function carregar(alerta) {
   }
 }
 
-async function carregarMatrizes(lotes) {
-  const mapa = new Map();
-  const resultados = await Promise.allSettled(lotes.map((l) => obterMatriz(l.id)));
+async function carregarMatrizesPendentes(lotes) {
+  const pendentes = lotes.filter((l) => !matrizesPorLote.has(l.id));
+  const resultados = await Promise.allSettled(pendentes.map((l) => obterMatriz(l.id)));
   resultados.forEach((r, idx) => {
     if (r.status === "fulfilled" && r.value) {
-      mapa.set(lotes[idx].id, r.value);
+      matrizesPorLote.set(pendentes[idx].id, r.value);
     }
   });
-  return mapa;
 }
 
 function configurarFiltros() {

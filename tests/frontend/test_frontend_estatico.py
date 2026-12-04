@@ -137,6 +137,13 @@ def test_filtros_em_tempo_real_sem_reload_e_contadores():
     assert "renderContadoresRisco" in lote_js and "matriz?.detalhes" in lote_js
     
     
+def test_dashboard_busca_o_risco_de_todos_os_lotes_sem_refazer_consultas():
+    js = (PUBLIC / "js" / "dashboard.js").read_text(encoding="utf-8")
+    assert "slice(0, 10)" not in js
+    assert "LIMITE_LOTES = 500" in js and "listarLotes(LIMITE_LOTES)" in js
+    assert "matrizesPorLote.has(l.id)" in js
+
+
 def test_extracao_exige_base_legal_e_e_do_analista():
     base = [a for t, a in carregar("extracao") if a.get("id") == "base_legal"]
     assert base and "required" in base[0], "extracao: base_legal deve ser obrigatoria (RN01)"
