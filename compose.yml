@@ -132,8 +132,6 @@ services:
   gateway-1:
     <<: *gateway
     hostname: gateway-1
-    ports:
-      - "127.0.0.1:8082:8082"
 
   gateway-2:
     <<: *gateway
@@ -185,7 +183,6 @@ services:
     build:
       context: ./src
       dockerfile: matriz_service/Dockerfile
-    container_name: matriz-service
     environment:
       <<: *r-env
       DATABASE_URL: postgresql://app_user:${APP_USER_PASSWORD:-app_user_dev_pass}@metadados-db:5432/segurasaude
@@ -255,7 +252,6 @@ services:
     build:
       context: ./src
       dockerfile: log_service/Dockerfile
-    container_name: log-service
     environment:
       <<: *r-env
       LOG_DATABASE_URL: postgresql://log_writer:${LOG_WRITER_PASSWORD:-log_writer_dev_pass}@log-db:5432/segurasaude_logs
@@ -264,10 +260,6 @@ services:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
-    expose:
-      - "8000"
-    ports:
-      - "127.0.0.1:8005:8000"
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
       interval: 5s
