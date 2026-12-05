@@ -1,6 +1,10 @@
+from unittest.mock import MagicMock, patch
+import uuid
+
 import pytest
 from pydantic import ValidationError
-from src.api.models import Metadados, LoteMetadados, MatrizDeRisco, NivelRisco
+from app.models import Metadados, LoteMetadados, MatrizDeRisco, NivelRisco
+from app.servico_metadados import ingerir_lote_metadados, obter_lote
 
 
 def test_metadados_criacao_basica():
@@ -102,3 +106,131 @@ def test_nivel_risco_todos_validos():
 def test_nivel_risco_invalido_falha():
     with pytest.raises(ValidationError):
         MatrizDeRisco(id_lote="lote-123", nivel_risco="Desconhecido", recomendacao_acao="x")
+
+
+def test_models_rejeitam_strings_vazias():
+    with pytest.raises(ValidationError):
+        LoteMetadados(nome_lote="Lote", base_legal="   ")
+    with pytest.raises(ValidationError):
+        LoteMetadados(nome_lote="   ", base_legal="Consentimento")
+    with pytest.raises(ValidationError):
+        Metadados(origem="  ", temporalidade="5 anos", crm_responsavel="CRM-1")
+
+
+def test_models_normalizam_uuid_e_json_de_banco():
+    lote_uuid = uuid.uuid4()
+    meta_uuid = uuid.uuid4()
+    matriz_uuid = uuid.uuid4()
+
+    meta = Metadados(
+        id=meta_uuid,
+        id_lote=lote_uuid,
+        origem="pacientes",
+        temporalidade="5 anos",
+        crm_responsavel="CRM-1",
+        atores_com_acesso='["medico", "enfermeiro"]',
+    )
+    lote = LoteMetadados(
+        id=lote_uuid,
+        nome_lote="Lote DB",
+        base_legal="Tutela da Saúde",
+        metadados=[meta],
+    )
+    matriz = MatrizDeRisco(
+        id=matriz_uuid,
+        id_lote=lote_uuid,
+        nivel_risco=2,
+        recomendacao_acao="Criptografar",
+        detalhes='[{"origem": "pacientes", "nivel_risco": 2}]',
+    )
+
+    assert lote.id == str(lote_uuid)
+    assert lote.metadados[0].id == str(meta_uuid)
+    assert lote.metadados[0].atores_com_acesso == ["medico", "enfermeiro"]
+    assert matriz.id == str(matriz_uuid)
+    assert matriz.nivel_risco == NivelRisco.ALTO
+    assert matriz.detalhes == [{"origem": "pacientes", "nivel_risco": 2}]
+
+
+def test_ingerir_lote_metadados_rejeita_metadado_invalido_antes_do_banco():
+    payload = {
+        "nome_lote": "Lote Invalido",
+        "base_legal": "Consentimento",
+        "metadados": [{"temporalidade": "5 anos", "crm_responsavel": "CRM-1"}],
+    }
+    with patch("app.servico_metadados.get_connection") as mock_conn:
+        with pytest.raises(ValueError, match="LoteMetadados"):
+            ingerir_lote_metadados(payload)
+        mock_conn.assert_not_called()
+
+
+def test_ingerir_lote_metadados_usa_executemany_e_persiste_lote_validado():
+    payload = {
+        "id_lote": str(uuid.uuid4()),
+        "nome_lote": "Lote Válido",
+        "base_legal": "Tutela da Saúde",
+        "metadados": [
+            {
+                "origem": "prontuarios.cid",
+                "temporalidade": "20 anos",
+                "crm_responsavel": "CRM-SE-10",
+            },
+            {
+                "origem": "pacientes.cpf",
+                "temporalidade": "5 anos",
+                "crm_responsavel": "CRM-SE-10",
+            },
+        ],
+    }
+    mock_conn = MagicMock()
+    mock_cur = MagicMock()
+    mock_cur.fetchone.side_effect = [{"id": payload["id_lote"]}]
+    mock_conn.cursor.return_value.__enter__.return_value = mock_cur
+
+    with patch("app.servico_metadados.get_connection") as mock_get_conn, \
+         patch("app.servico_metadados.SessionLocal") as mock_session_cls, \
+         patch("app.servico_metadados.send_system_log"):
+        mock_get_conn.return_value.__enter__.return_value = mock_conn
+        mock_session_cls.return_value.__enter__.return_value = MagicMock()
+
+        res = ingerir_lote_metadados(payload)
+
+    assert res == {"id": payload["id_lote"], "total_metadados": 2}
+    assert mock_cur.executemany.called
+    assert len(mock_cur.executemany.call_args.args[1]) == 2
+    assert mock_conn.commit.called
+
+
+def test_obter_lote_retorna_instancia_lote_metadados():
+    lote_uuid = uuid.uuid4()
+    meta_uuid = uuid.uuid4()
+    mock_conn = MagicMock()
+    mock_cur = MagicMock()
+    mock_cur.fetchone.return_value = {
+        "id": lote_uuid,
+        "nome_lote": "Lote Consulta",
+        "base_legal": "Consentimento",
+        "analista_responsavel": "ana",
+        "data_criacao": "2026-12-01T10:00:00Z",
+    }
+    mock_cur.fetchall.return_value = [
+        {
+            "id": meta_uuid,
+            "id_lote": lote_uuid,
+            "origem": "pacientes.nome",
+            "temporalidade": "5 anos",
+            "crm_responsavel": "CRM-1",
+            "atores_com_acesso": '["medico"]',
+        }
+    ]
+    mock_conn.cursor.return_value.__enter__.return_value = mock_cur
+
+    with patch("app.servico_metadados.get_connection") as mock_get_conn:
+        mock_get_conn.return_value.__enter__.return_value = mock_conn
+        lote = obter_lote(str(lote_uuid))
+
+    assert isinstance(lote, LoteMetadados)
+    assert lote.id == str(lote_uuid)
+    assert len(lote.metadados) == 1
+    assert isinstance(lote.metadados[0], Metadados)
+    assert lote.metadados[0].atores_com_acesso == ["medico"]

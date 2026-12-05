@@ -1,0 +1,57 @@
+{
+  "nome_lote": "Lote Exemplo - Matriz de Risco LGPD",
+  "base_legal": "Tutela da Saúde",
+  "analista_responsavel": "analista@segurasaude.local",
+  "metadados": [
+    {
+      "origem": "prontuarios_uti",
+      "temporalidade": "20 anos",
+      "crm_responsavel": "CRM-SE-10001",
+      "tipo_dado": "CID-10_Diagnostico",
+      "categoria": "Sensível",
+      "base_legal": "Tutela da Saúde",
+      "criptografado": false,
+      "atores_com_acesso": ["medico", "enfermeiro", "terceiro_pesquisa", "externo"]
+    },
+    {
+      "origem": "exames_laboratoriais",
+      "temporalidade": "20 anos",
+      "crm_responsavel": "CRM-SE-10002",
+      "tipo_dado": "laudo_resultado",
+      "categoria": "Sensível",
+      "base_legal": "Tutela da Saúde",
+      "criptografado": false,
+      "atores_com_acesso": ["medico"]
+    },
+    {
+      "origem": "pacientes_cadastro",
+      "temporalidade": "5 anos",
+      "crm_responsavel": "CRM-SE-10003",
+      "tipo_dado": "CPF",
+      "categoria": "Pessoal",
+      "base_legal": "Obrigação Legal",
+      "criptografado": false,
+      "atores_com_acesso": ["recepcao", "marketing", "atendente"]
+    },
+    {
+      "origem": "pacientes_seguros",
+      "temporalidade": "5 anos",
+      "crm_responsavel": "CRM-SE-10004",
+      "tipo_dado": "CPF",
+      "categoria": "Pessoal",
+      "base_legal": "Obrigação Legal",
+      "criptografado": true,
+      "atores_com_acesso": ["medico"]
+    },
+    {
+      "origem": "telemetria_leitos",
+      "temporalidade": "2 anos",
+      "crm_responsavel": "CRM-SE-10005",
+      "tipo_dado": "codigo_leito",
+      "categoria": "Técnico",
+      "base_legal": "Legítimo Interesse",
+      "criptografado": false,
+      "atores_com_acesso": ["enfermagem"]
+    }
+  ]
+}

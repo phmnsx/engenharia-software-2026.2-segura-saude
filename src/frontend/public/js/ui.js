@@ -52,6 +52,7 @@ const MENU = [
   { chave: "dashboard", href: "dashboard.html", rotulo: "Dashboard", perfis: [PERFIS.ANALISTA, PERFIS.DESENVOLVEDOR] },
   { chave: "formulario", href: "formulario.html", rotulo: "Formulário", perfis: [PERFIS.ANALISTA] },
   { chave: "upload", href: "upload.html", rotulo: "Upload JSON/CSV", perfis: [PERFIS.ANALISTA] },
+  { chave: "extracao", href: "extracao.html", rotulo: "Extração do banco", perfis: [PERFIS.ANALISTA] },
   { chave: "audit", href: "audit-log.html", rotulo: "Audit Log", perfis: [PERFIS.DESENVOLVEDOR] },
 ];
 

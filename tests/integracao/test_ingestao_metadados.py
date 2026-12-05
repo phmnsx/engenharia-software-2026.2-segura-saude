@@ -15,6 +15,8 @@ import time
 import pytest
 import requests
 
+from tests.auth_helper import auth_headers
+
 API_URL = os.getenv("API_URL", "http://localhost:8082")
 LOG_API_URL = os.getenv("LOG_API_URL", "http://localhost:8005")
 
@@ -22,9 +24,14 @@ LOG_API_URL = os.getenv("LOG_API_URL", "http://localhost:8005")
 @pytest.fixture(scope="module", autouse=True)
 def ensure_services_running():
     subprocess.run(
+        ["docker", "compose", "down", "-v", "--remove-orphans"],
+        check=False,
+    )
+    subprocess.run(
         [
             "docker", "compose", "up", "-d", "--wait",
-            "metadados-db", "log-db", "log-service", "gateway-1",
+            "metadados-db", "log-db", "api-outbox-db", "matriz-outbox-db",
+            "rabbitmq", "log-service", "matriz-service", "gateway-1",
         ],
         check=True,
     )
@@ -55,7 +62,7 @@ class TestRN01RejeicaoSemBaseLegal:
         resp = requests.post(
             f"{API_URL}/metadados/lotes",
             json={"nome_lote": "Lote Sem Base Legal"},
-            timeout=5,
+            timeout=5, headers=auth_headers("ANALISTA"),
         )
         assert resp.status_code == 422
 
@@ -64,7 +71,7 @@ class TestRN01RejeicaoSemBaseLegal:
         resp = requests.post(
             f"{API_URL}/metadados/lotes",
             json={"nome_lote": "Lote Vazio", "base_legal": ""},
-            timeout=5,
+            timeout=5, headers=auth_headers("ANALISTA"),
         )
         assert resp.status_code == 422
 
@@ -73,7 +80,7 @@ class TestRN01RejeicaoSemBaseLegal:
         resp = requests.post(
             f"{API_URL}/metadados/lotes/form",
             data={"nome_lote": "Lote Formulário Sem BL"},
-            timeout=5,
+            timeout=5, headers=auth_headers("ANALISTA"),
         )
         assert resp.status_code == 422
 
@@ -82,7 +89,7 @@ class TestRN01RejeicaoSemBaseLegal:
         resp = requests.post(
             f"{API_URL}/metadados/lotes/form",
             data={"nome_lote": "Lote Formulário Vazio", "base_legal": "   "},
-            timeout=5,
+            timeout=5, headers=auth_headers("ANALISTA"),
         )
         assert resp.status_code == 400
         assert "obrigatório" in resp.json()["detail"].lower() or "RN01" in resp.json()["detail"]
@@ -115,18 +122,23 @@ class TestRF004IngestaoJSON:
                 },
             ],
         }
-        resp = requests.post(f"{API_URL}/metadados/lotes", json=payload, timeout=5)
+        resp = requests.post(f"{API_URL}/metadados/lotes", json=payload, timeout=5, headers=auth_headers("ANALISTA"))
         assert resp.status_code == 201
         body = resp.json()
         assert body["nome_lote"] == "Lote Sintético RF004-JSON"
         assert body["base_legal"] == "Consentimento"
         assert body["total_metadados"] == 2
 
-        # Verificar persistência consultando o lote
+        # Verificar persistência consultando o lote (aguardando processamento assíncrono)
         lote_id = body["id"]
-        get_resp = requests.get(f"{API_URL}/metadados/lotes/{lote_id}", timeout=5)
-        assert get_resp.status_code == 200
-        lote = get_resp.json()
+        lote = None
+        for _ in range(15):
+            get_resp = requests.get(f"{API_URL}/metadados/lotes/{lote_id}", timeout=5, headers=auth_headers("ANALISTA"))
+            if get_resp.status_code == 200:
+                lote = get_resp.json()
+                break
+            time.sleep(1)
+        assert lote is not None
         assert len(lote["metadados"]) == 2
         assert lote["metadados"][0]["criptografado"] is True
 
@@ -136,7 +148,7 @@ class TestRF004IngestaoJSON:
             "nome_lote": "Lote Vazio RF004",
             "base_legal": "Legítimo Interesse",
         }
-        resp = requests.post(f"{API_URL}/metadados/lotes", json=payload, timeout=5)
+        resp = requests.post(f"{API_URL}/metadados/lotes", json=payload, timeout=5, headers=auth_headers("ANALISTA"))
         assert resp.status_code == 201
         assert resp.json()["total_metadados"] == 0
 
@@ -161,7 +173,7 @@ class TestRF004IngestaoFormulario:
                 "analista_responsavel": "analista_form",
                 "metadados_json": json.dumps(metadados),
             },
-            timeout=5,
+            timeout=5, headers=auth_headers("ANALISTA"),
         )
         assert resp.status_code == 201
         assert resp.json()["total_metadados"] == 1
@@ -175,7 +187,7 @@ class TestRF004IngestaoFormulario:
                 "base_legal": "Consentimento",
                 "metadados_json": "{ isso não é json }",
             },
-            timeout=5,
+            timeout=5, headers=auth_headers("ANALISTA"),
         )
         assert resp.status_code == 400
         assert "JSON inválido" in resp.json()["detail"]
@@ -186,7 +198,7 @@ class TestListagemLotes:
 
     def test_listar_lotes_retorna_cadastrados(self):
         """GET /metadados/lotes deve retornar os lotes existentes."""
-        resp = requests.get(f"{API_URL}/metadados/lotes", timeout=5)
+        resp = requests.get(f"{API_URL}/metadados/lotes", timeout=5, headers=auth_headers("ANALISTA"))
         assert resp.status_code == 200
         lotes = resp.json()
         assert isinstance(lotes, list)
@@ -203,16 +215,23 @@ class TestLogSistemaAutomatico:
             "base_legal": "Consentimento",
             "analista_responsavel": "analista_log_test",
         }
-        resp = requests.post(f"{API_URL}/metadados/lotes", json=payload, timeout=5)
+        resp = requests.post(f"{API_URL}/metadados/lotes", json=payload, timeout=5, headers=auth_headers("ANALISTA"))
         assert resp.status_code == 201
         lote_id = resp.json()["id"]
 
-        # Aguardar propagação do log
-        time.sleep(1)
+        # Aguardar propagação assíncrona do log
+        logs = []
+        for _ in range(15):
+            log_resp = requests.get(f"{LOG_API_URL}/logs/system?limit=20", timeout=5)
+            assert log_resp.status_code == 200
+            logs = log_resp.json()
+            if any(
+                lote_id in str(log.get("context", {})) or "Lote Para Log RF004" in log.get("message", "")
+                for log in logs
+            ):
+                break
+            time.sleep(1)
 
-        log_resp = requests.get(f"{LOG_API_URL}/logs/system?limit=20", timeout=5)
-        assert log_resp.status_code == 200
-        logs = log_resp.json()
         assert any(
             lote_id in str(log.get("context", {})) or "Lote Para Log RF004" in log.get("message", "")
             for log in logs

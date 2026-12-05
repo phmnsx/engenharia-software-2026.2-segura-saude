@@ -13,8 +13,30 @@
     <p class="subtitulo"><a href="dashboard.html">← Voltar ao dashboard</a></p>
     <div id="alerta"></div>
     <section class="card" id="resumo" aria-labelledby="t-resumo"><h2 id="t-resumo">Resumo</h2><div id="resumo-corpo"></div></section>
-    <section class="card" aria-labelledby="t-risco"><h2 id="t-risco">Risco</h2><div id="risco"></div></section>
-    <section class="card" aria-labelledby="t-meta"><h2 id="t-meta">Metadados</h2><div class="tabela-wrap" id="metadados"></div></section>
+    <section class="card" aria-labelledby="t-risco">
+      <h2 id="t-risco">Risco</h2>
+      <div id="risco"></div>
+      <div id="contadores-risco" aria-label="Distribuição quantitativa por nível de risco"></div>
+    </section>
+    <section class="card" aria-labelledby="t-meta">
+      <h2 id="t-meta">Metadados</h2>
+      <div class="filtros" id="filtros-lote" aria-label="Filtros de metadados">
+        <label for="filtro-risco">Nível de risco</label>
+        <select id="filtro-risco" name="filtro-risco">
+          <option value="">Todos</option>
+          <option value="3">Crítico</option>
+          <option value="2">Alto</option>
+          <option value="1">Médio</option>
+          <option value="0">Baixo</option>
+        </select>
+        <label for="filtro-categoria">Categoria</label>
+        <select id="filtro-categoria" name="filtro-categoria">
+          <option value="">Todas</option>
+        </select>
+        <button class="btn secundario" type="button" id="btn-limpar-filtros">Limpar filtros</button>
+      </div>
+      <div class="tabela-wrap" id="metadados"></div>
+    </section>
   </main>
 </div>
 <script type="module" src="js/lote.js"></script>

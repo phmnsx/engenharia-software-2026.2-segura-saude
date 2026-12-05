@@ -55,6 +55,8 @@ class LoteMetadadosSummaryOut(BaseModel):
     analista_responsavel: Optional[str] = None
     data_criacao: datetime
     total_metadados: int
+    status: Optional[str] = None
+    mensagem: Optional[str] = None
 
 
 class DetalheItemRiscoOut(BaseModel):
@@ -95,3 +97,14 @@ class AuditLogManualIn(BaseModel):
         max_length=500,
         description="Motivo da auditoria. Campo obrigatório (RF005).",
     )
+
+
+class ExtracaoBancoIn(BaseModel):
+    base_legal: str = Field(
+        ...,
+        min_length=1,
+        description="Base legal da LGPD (RN01). Campo obrigatório.",
+    )
+    nome_lote: Optional[str] = None
+    analista_responsavel: Optional[str] = None
+    schema_name: str = "public"

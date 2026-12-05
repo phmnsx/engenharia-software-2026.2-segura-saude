@@ -9,20 +9,26 @@ const CHAVE = "segurasaude.sessao";
 export function sessao() {
   try {
     const bruto = sessionStorage.getItem(CHAVE);
-    return bruto ? JSON.parse(bruto) : null;
+    const dados = bruto ? JSON.parse(bruto) : null;
+    return dados && dados.token ? dados : null;
   } catch (e) {
     return null;
   }
 }
 
-export function entrar(nome, perfil) {
-  if (!Object.values(PERFIS).includes(perfil)) throw new Error("Perfil invalido.");
-  const dados = { nome: nome.trim(), perfil };
+export function entrar({ email, role, token }) {
+  if (!Object.values(PERFIS).includes(role)) throw new Error("Perfil invalido.");
+  const dados = { nome: email, perfil: role, token };
   try {
     sessionStorage.setItem(CHAVE, JSON.stringify(dados));
   } catch (e) {
   }
   return dados;
+}
+
+export function token() {
+  const s = sessao();
+  return s ? s.token : null;
 }
 
 export function sair() {

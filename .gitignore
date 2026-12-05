@@ -218,3 +218,9 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Backups locais dos bancos (contém dados sensíveis - nunca versionar)
+backups/
+
+# Certificados TLS locais do Nginx (chave privada - nunca versionar)
+infra/nginx/certs/

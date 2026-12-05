@@ -1,0 +1,6 @@
+origem,temporalidade,crm_responsavel,tipo_dado,categoria,base_legal,criptografado,atores_com_acesso
+prontuarios_uti,20 anos,CRM-SE-10001,CID-10_Diagnostico,Sensível,Tutela da Saúde,false,medico;enfermeiro;terceiro_pesquisa;externo
+exames_laboratoriais,20 anos,CRM-SE-10002,laudo_resultado,Sensível,Tutela da Saúde,false,medico
+pacientes_cadastro,5 anos,CRM-SE-10003,CPF,Pessoal,Obrigação Legal,false,recepcao;marketing;atendente
+pacientes_seguros,5 anos,CRM-SE-10004,CPF,Pessoal,Obrigação Legal,true,medico
+telemetria_leitos,2 anos,CRM-SE-10005,codigo_leito,Técnico,Legítimo Interesse,false,enfermagem
