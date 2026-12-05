@@ -91,7 +91,7 @@ https://localhost:8443/app/audit-log.html
 
 | Perfil | E-mail | Senha | Funcionalidades na UI |
 | :--- | :--- | :--- | :--- |
-| **Analista** | `analista@segurasaude.local` | `Analista@123` | Dashboard, Formulário de Lote, Upload (`.csv`/`.json`), Detalhes do Lote |
+| **Analista** | `analista@segurasaude.local` | `Analista@123` | Dashboard, Formulário de Lote, Upload (`.csv`/`.json`), Extração de Banco Sintético, Detalhes do Lote |
 | **Desenvolvedor** | `dev@segurasaude.local` | `Dev@123` | Dashboard, Detalhes do Lote, Audit Log e Logs do Sistema |
 
 ### Principais Endpoints da API
